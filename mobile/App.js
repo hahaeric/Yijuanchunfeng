@@ -451,7 +451,7 @@ export default function App() {
         setDailyCounts(saved.dailyCounts || {});
         setHistory(saved.history || (saved.dateKey && saved.todayReadIds?.length ? { [saved.dateKey]: saved.todayReadIds } : {}));
         setCurrentIndex(index);
-        setScreen(["today", "library", "saved"].includes(saved.screen) ? saved.screen : "today");
+        setScreen(["today", "library"].includes(saved.screen) ? saved.screen : "today");
         setFavorites(Array.isArray(saved.favorites) ? saved.favorites : []);
         setNotes(saved.notes && typeof saved.notes === "object" ? saved.notes : {});
         setPositions(saved.positions && typeof saved.positions === "object" ? saved.positions : {});
@@ -1345,7 +1345,6 @@ export default function App() {
           {[
             { id: "today", symbol: "◉", label: "今日" },
             { id: "library", symbol: "▤", label: "经书" },
-            { id: "saved", symbol: "☆", label: "书架" },
             { id: "account", symbol: "▥", label: "我的" }
           ].map((tab) => (
             <Pressable key={tab.id} onPress={() => { setScreen(tab.id); scrollRef.current?.scrollTo({ y: 0, animated: false }); }} style={styles.tabItem}>
