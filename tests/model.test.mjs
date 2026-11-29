@@ -32,7 +32,7 @@ const expectedBooks = [
   ["liji", "礼记", 49, 815],
   ["zhouyi", "周易", 69, 991],
   ["chunqiu", "春秋榖梁传", 12, 1264],
-  ["laozi", "老子", 81, 81]
+  ["laozi", "老子", 81, 260]
 ];
 
 function assertPhrasePinyin(lesson, phrase, expected, fromIndex = 0) {
@@ -81,7 +81,7 @@ test("十部书按阅读路线收录完整篇章结构和全部导入章句", ()
     demoBooks.map((book) => [book.id, book.title, book.chapterCount, book.lessonCount]),
     expectedBooks
   );
-  assert.equal(demoLessons.length, 6266);
+  assert.equal(demoLessons.length, 6445);
   assert.equal(new Set(demoLessons.map((lesson) => lesson.id)).size, demoLessons.length);
 });
 
