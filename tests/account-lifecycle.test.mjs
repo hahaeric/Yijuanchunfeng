@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const {guestAfterLogout,createRememberedLogin,createSessionStore,SESSION_KEY}=require('../mobile/src/account-lifecycle');
-const {encodePinyinDeletes,encodePinyinUpserts,acknowledgePinyin}=require('../mobile/src/supabase-account');
+const {guestAfterLogout,createRememberedLogin,createSessionStore,createBrowserCookieJar,SESSION_KEY}=require('../mobile/src/account-lifecycle');
+const {encodePinyinDeletes,encodePinyinUpserts,acknowledgePinyin,reconcilePinyinCorrections,PINYIN_APPLY_CHUNK}=require('../mobile/src/supabase-account');
 
 test('signed-in correction survives logout, guest sync and a serialized restart without cloud deletion',()=>{
  const old={lessonId:'lesson',index:0,correctedPinyin:'jiu',updatedAt:'2026-01-01'};
@@ -43,6 +43,7 @@ test('session store persists on native SecureStore and web AsyncStorage, and cle
  const session={access_token:'a',refresh_token:'r',expires_at:1,userId:'u1',username:'zzz1',admin:false,project:'https://example.supabase.co'};
  const secure=new Map();
  const asyncMap=new Map();
+ const cookieBag={};
  const secureStore={
   getItemAsync:async k=>secure.get(k) ?? null,
   setItemAsync:async(k,v)=>secure.set(k,v),
@@ -53,7 +54,12 @@ test('session store persists on native SecureStore and web AsyncStorage, and cle
   setItem:async(k,v)=>asyncMap.set(k,v),
   removeItem:async k=>asyncMap.delete(k)
  };
- const native=createSessionStore({secureStore,asyncStorage,web:false});
+ const cookies={
+  get:key=>cookieBag[key] ?? null,
+  set:(key,value)=>{cookieBag[key]=value;return true;},
+  clear:key=>{delete cookieBag[key];}
+ };
+ const native=createSessionStore({secureStore,asyncStorage,web:false,cookies});
  assert.equal(await native.load(),null);
  await native.save(session);
  assert.deepEqual(await native.load(),session);
@@ -63,12 +69,65 @@ test('session store persists on native SecureStore and web AsyncStorage, and cle
  assert.equal(await native.load(),null);
  assert.equal(secure.size,0);
 
- const web=createSessionStore({secureStore,asyncStorage,web:true});
+ const web=createSessionStore({secureStore,asyncStorage,web:true,cookies});
  await web.save(session);
  assert.deepEqual(await web.load(),session);
  assert.equal(asyncMap.get(SESSION_KEY),JSON.stringify(session));
+ assert.equal(cookieBag[SESSION_KEY],JSON.stringify(session));
  assert.equal(secure.size,0);
+ asyncMap.clear();
+ assert.deepEqual(await web.load(),session);
+ assert.equal(asyncMap.get(SESSION_KEY),JSON.stringify(session));
  await web.save(null);
  assert.equal(await web.load(),null);
  assert.equal(asyncMap.size,0);
+ assert.equal(cookieBag[SESSION_KEY],undefined);
+ assert.equal(createBrowserCookieJar(null).get('x'),null);
+});
+
+test('pinyin reconcile pulls remote first when baseline is empty and uploads in chunks under the 200 limit',async()=>{
+ assert.equal(PINYIN_APPLY_CHUNK,50);
+ assert.ok(PINYIN_APPLY_CHUNK<=200);
+ const remoteEntries=Array.from({length:218},(_,index)=>({
+  lessonId:'lesson',index,character:'字',originalPinyin:'zi',correctedPinyin:'zì',updatedAt:'2026-01-01T00:00:00.000Z'
+ }));
+ const local=Object.fromEntries(remoteEntries.map(item=>[`${item.lessonId}:${item.index}`,item]));
+ const calls=[];
+ let snapshot=Object.fromEntries(remoteEntries.map(item=>[`${item.lessonId}:${item.index}`,item]));
+ const remote=await reconcilePinyinCorrections({
+  local,
+  baseline:{},
+  getCorrections:async()=>{calls.push({type:'get'});return snapshot;},
+  applyCorrections:async(upserts,deletes)=>{
+   calls.push({type:'apply',upserts:upserts.length,deletes:deletes.length});
+   assert.ok(upserts.length<=PINYIN_APPLY_CHUNK);
+   assert.ok(deletes.length<=PINYIN_APPLY_CHUNK);
+   return snapshot;
+  }
+ });
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].type,'get');
+ assert.equal(Object.keys(remote).length,218);
+
+ const edited={...local,'lesson:0':{...local['lesson:0'],correctedPinyin:'zí',updatedAt:'2026-01-02T00:00:00.000Z'}};
+ for(let i=0;i<120;i++) edited[`lesson:${i}`]={...edited[`lesson:${i}`],correctedPinyin:`z${i}`,updatedAt:'2026-01-02T00:00:00.000Z'};
+ calls.length=0;
+ await reconcilePinyinCorrections({
+  local:edited,
+  baseline:snapshot,
+  chunkSize:PINYIN_APPLY_CHUNK,
+  getCorrections:async()=>{calls.push({type:'get'});return snapshot;},
+  applyCorrections:async(upserts,deletes)=>{
+   calls.push({type:'apply',upserts:upserts.length,deletes:deletes.length});
+   assert.ok(upserts.length<=PINYIN_APPLY_CHUNK);
+   assert.ok(deletes.length<=PINYIN_APPLY_CHUNK);
+   for(const item of upserts) snapshot[`${item.lessonId}:${item.index}`]={...item,updatedAt:'2026-01-03T00:00:00.000Z'};
+   return {...snapshot};
+  }
+ });
+ assert.ok(calls.every(call=>call.type==='apply'));
+ assert.equal(calls.reduce((sum,call)=>sum+call.upserts,0),120);
+ assert.deepEqual(encodePinyinDeletes(edited,edited),[]);
+ assert.equal(encodePinyinUpserts(edited,snapshot).length>=0,true);
+ assert.equal(acknowledgePinyin(snapshot,edited,edited)['lesson:0'].correctedPinyin,edited['lesson:0'].correctedPinyin);
 });

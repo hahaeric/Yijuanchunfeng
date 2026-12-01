@@ -104,6 +104,33 @@ function acknowledgePinyin(remote = {}, latest = {}, sent = {}) {
   return next;
 }
 
+const PINYIN_APPLY_CHUNK = 50;
+
+async function reconcilePinyinCorrections({
+  local = {},
+  baseline = {},
+  getCorrections,
+  applyCorrections,
+  chunkSize = PINYIN_APPLY_CHUNK
+}) {
+  const hadBaseline = baseline && Object.keys(baseline).length > 0;
+  let base = hadBaseline ? baseline : await getCorrections();
+  const upserts = encodePinyinUpserts(local, base);
+  const deletes = encodePinyinDeletes(local, base);
+  let remote = base;
+  if (upserts.length || deletes.length) {
+    for (let i = 0; i < deletes.length; i += chunkSize) {
+      remote = await applyCorrections([], deletes.slice(i, i + chunkSize));
+    }
+    for (let i = 0; i < upserts.length; i += chunkSize) {
+      remote = await applyCorrections(upserts.slice(i, i + chunkSize), []);
+    }
+  } else if (hadBaseline) {
+    remote = await getCorrections();
+  }
+  return remote;
+}
+
 function adoptGuestReading(account = {}, guest) {
   if (!guest) return account;
   const merged = mergeReading(account, guest, {});
@@ -231,5 +258,6 @@ function createSupabaseAccount({ url, key, fetchImpl = fetch, onSession = async 
 }
 module.exports = {
   createSupabaseAccount, encodeProgress, encodeDays, decodeBackup, mergeReading, adoptGuestReading, acknowledge,
-  pinyinCorrectionKey, decodePinyinList, encodePinyinUpserts, encodePinyinDeletes, mergePinyinMaps, acknowledgePinyin
+  pinyinCorrectionKey, decodePinyinList, encodePinyinUpserts, encodePinyinDeletes, mergePinyinMaps, acknowledgePinyin,
+  PINYIN_APPLY_CHUNK, reconcilePinyinCorrections
 };

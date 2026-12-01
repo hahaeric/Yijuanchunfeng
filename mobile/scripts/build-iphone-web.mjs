@@ -60,7 +60,17 @@ export const manifest = {
 
 export function prepareApp(source) {
   return source.replace('async function checkForAppUpdates({ silent = false } = {}) {',
-    'async function checkForAppUpdates({ silent = false } = {}) { window.location.reload(); return;')
+    `async function checkForAppUpdates({ silent = false } = {}) {
+      try {
+        const regs = await navigator.serviceWorker?.getRegistrations?.() || [];
+        await Promise.all(regs.map((reg) => reg.unregister()));
+        if (window.caches?.keys) {
+          const keys = await window.caches.keys();
+          await Promise.all(keys.map((key) => window.caches.delete(key)));
+        }
+      } catch {}
+      window.location.reload();
+      return;`)
     .replace('>应用更新</Text>', '>网页更新</Text>')
     .replace('当前版本 {Application.nativeApplicationVersion || "开发预览"}', '刷新页面获取最新版本')
     .replace('>检查更新</Text>', '>刷新页面</Text>')

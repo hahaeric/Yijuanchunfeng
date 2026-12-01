@@ -6,7 +6,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import ReadingStatistics from './ReadingStatistics';
 const {
   createSupabaseAccount, mergeReading, adoptGuestReading, acknowledge,
-  encodePinyinUpserts, encodePinyinDeletes, acknowledgePinyin
+  acknowledgePinyin, reconcilePinyinCorrections
 } = require('./supabase-account');
 const { guestAfterLogout, createRememberedLogin, createSessionStore } = require('./account-lifecycle');
 const rememberedLogin = createRememberedLogin(SecureStore, Platform.OS !== 'web');
@@ -91,11 +91,12 @@ export default function AccountPanel({ snapshot, applySnapshot, onActiveChange, 
     pinyinLocked.current = true;
     try {
       const sent = latest.current.pinyinCorrections || {};
-      const upserts = encodePinyinUpserts(sent, pinyinBaseline.current);
-      const deletes = encodePinyinDeletes(sent, pinyinBaseline.current);
-      const remote = (upserts.length || deletes.length)
-        ? await client.applyPinyinCorrections(upserts, deletes)
-        : await client.getPinyinCorrections();
+      const remote = await reconcilePinyinCorrections({
+        local: sent,
+        baseline: pinyinBaseline.current,
+        getCorrections: () => client.getPinyinCorrections(),
+        applyCorrections: (upserts, deletes) => client.applyPinyinCorrections(upserts, deletes)
+      });
       const nextMap = acknowledgePinyin(remote, latest.current.pinyinCorrections || {}, sent);
       pinyinBaseline.current = remote;
       if (JSON.stringify(nextMap) === JSON.stringify(latest.current.pinyinCorrections || {})) return true;
@@ -168,6 +169,20 @@ export default function AccountPanel({ snapshot, applySnapshot, onActiveChange, 
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') sync(); });
     return () => { clearInterval(timer); subscription.remove(); };
   }, [session, initialized]);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return undefined;
+    const flush = () => {
+      if (!active.current) return;
+      saveSession(active.current).catch(() => {});
+    };
+    const onVisibility = () => { if (document.visibilityState === 'hidden') flush(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', flush);
+    };
+  }, []);
   async function login(register) {
     if (busy) return; setBusy(true);
     try {

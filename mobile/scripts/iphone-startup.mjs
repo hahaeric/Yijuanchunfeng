@@ -66,9 +66,16 @@ self.addEventListener('fetch', event => {
   if(request.method!=='GET'||url.origin!==self.location.origin) return;
   if(request.mode==='navigate') {
     event.respondWith((async()=>{
-      const cache=await caches.open(CACHE), saved=await cache.match('/');
-      if(saved) return saved;
-      return fetch(request);
+      const cache=await caches.open(CACHE);
+      try {
+        const fresh=await fetch(request);
+        try { await cache.put('/', fresh.clone()); } catch {}
+        return fresh;
+      } catch {
+        const saved=await cache.match('/');
+        if(saved) return saved;
+        throw new Error('offline');
+      }
     })());
     return;
   }

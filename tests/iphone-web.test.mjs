@@ -45,24 +45,32 @@ test('startup uses saved resources offline and displays retry after failed downl
   assert.equal(retry.hidden,false);
 });
 
-test('worker serves cached shell offline and leaves account API requests untouched', async () => {
-  const handlers={}, cached=new Response('offline shell');let network=0;
+test('worker prefers fresh shell online, falls back offline, and leaves account API requests untouched', async () => {
+  const handlers={}, cached=new Response('offline shell'); let put = null; let network=0;
   const context={self:{location:{origin:'https://reader.test'},addEventListener:(name,fn)=>handlers[name]=fn},
-    URL,caches:{open:async()=>({match:async()=>cached})},fetch:()=>{network++;throw Error('offline');}};
+    URL,caches:{open:async()=>({match:async()=>cached, put:async(_url, response)=>{ put = await response.text(); }})},
+    fetch:()=>{network++;throw Error('offline');}};
   vm.runInNewContext(serviceWorker('release-two',['/','/_expo/new-hash.js']),context);
   let response;
   handlers.fetch({request:{url:'https://reader.test/',method:'GET',mode:'navigate'},respondWith:value=>response=value});
-  assert.equal(await (await response).text(),'offline shell');assert.equal(network,0);
+  assert.equal(await (await response).text(),'offline shell');assert.equal(network,1);
+  context.fetch = async () => { network++; return new Response('fresh shell'); };
+  response=null; put=null;
+  handlers.fetch({request:{url:'https://reader.test/',method:'GET',mode:'navigate'},respondWith:value=>response=value});
+  assert.equal(await (await response).text(),'fresh shell');
+  assert.equal(put,'fresh shell');
   response=null;
   handlers.fetch({request:{url:'https://supabase.test/auth',method:'GET'},respondWith:value=>response=value});
   assert.equal(response,null);
   assert.notEqual(serviceWorker('one',['/']),serviceWorker('two',['/']));
 });
 
-test('web-only adaptation removes desktop frame and uses browser refresh', () => {
+test('web-only adaptation removes desktop frame and uses hard browser refresh', () => {
   const source = readFileSync(new URL('../mobile/App.js', import.meta.url), 'utf8');
   const web = prepareApp(source);
-  assert.match(web, /window.location.reload\(\); return;/);
+  assert.match(web, /serviceWorker\?\.getRegistrations/);
+  assert.match(web, /window\.caches\.delete/);
+  assert.match(web, /window.location.reload\(\);\s*return;/);
   assert.match(web, /网页更新/);
   assert.doesNotMatch(web, /height: 820/);
   assert.doesNotMatch(web, /minHeight: 760/);
