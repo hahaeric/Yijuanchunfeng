@@ -8,14 +8,16 @@ const {
   createSupabaseAccount, mergeReading, adoptGuestReading, acknowledge,
   encodePinyinUpserts, encodePinyinDeletes, acknowledgePinyin
 } = require('./supabase-account');
-const { guestAfterLogout, createRememberedLogin } = require('./account-lifecycle');
+const { guestAfterLogout, createRememberedLogin, createSessionStore } = require('./account-lifecycle');
 const rememberedLogin = createRememberedLogin(SecureStore, Platform.OS !== 'web');
+const sessionStore = createSessionStore({
+  secureStore: SecureStore,
+  asyncStorage: AsyncStorage,
+  web: Platform.OS === 'web'
+});
 const publicProject = require('./supabase-public.json');
-const SESSION_KEY = 'yijuan-supabase-session-v1';
 async function saveSession(value) {
-  if (Platform.OS === 'web') return;
-  if (value) await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(value));
-  else await SecureStore.deleteItemAsync(SESSION_KEY);
+  await sessionStore.save(value);
 }
 export default function AccountPanel({ snapshot, applySnapshot, onActiveChange, visible, books, bookByLesson }) {
   const [session, setSession] = useState(null), [username, setUsername] = useState(''), [password, setPassword] = useState('');
@@ -47,12 +49,11 @@ export default function AccountPanel({ snapshot, applySnapshot, onActiveChange, 
   useEffect(() => {
     let mounted = true;
     (async () => {
-      if (Platform.OS === 'web') return;
       const remembered = await rememberedLogin.load();
       if (remembered && mounted) { setUsername(remembered.username); setPassword(remembered.password); setRememberPassword(true); }
-      const raw = await SecureStore.getItemAsync(SESSION_KEY);
-      if (!raw || !mounted) return;
-      const auth = JSON.parse(raw); client.restore(auth);
+      const auth = await sessionStore.load();
+      if (!auth || !mounted) return;
+      client.restore(auth);
       const cache = JSON.parse(await AsyncStorage.getItem(client.cacheKey(auth)) || 'null');
       let restored, base;
       if (cache) { restored = cache.snapshot; base = cache.base || {}; }
@@ -224,7 +225,7 @@ export default function AccountPanel({ snapshot, applySnapshot, onActiveChange, 
   const input = (value, set, placeholder, secure=false) => <TextInput value={value} onChangeText={set} placeholder={placeholder} secureTextEntry={secure} autoCapitalize="none" autoCorrect={false} style={{padding:12,borderWidth:1,borderColor:'#ddd',borderRadius:8,marginVertical:4}}/>;
   return <ScrollView contentContainerStyle={{padding:20,paddingBottom:50}} keyboardShouldPersistTaps="handled">
     <Text style={{fontSize:24,marginBottom:12}}>账户与阅读统计</Text><Text accessibilityLiveRegion="polite">{status}</Text>
-    {!session ? <View>{input(username,setUsername,'用户名（字母、数字、下划线）')}{input(password,setPassword,'密码（至少8位）',true)}{Platform.OS !== 'web' ? <View style={{flexDirection:'row',alignItems:'center'}}><Switch accessibilityLabel="记住密码" value={rememberPassword} onValueChange={async value => { if (!value) await clearRememberedLogin(); else setRememberPassword(true); }}/><Text>记住密码（保存在系统安全存储中）</Text></View> : null}{button('登录',()=>login(false))}{button('注册并登录',()=>login(true))}{button('立即同步原文和拼音',sync)}<Text>原文和拼音改正会自动同步到公共校正表，未登录也可上传和下载，后写覆盖先写。登录后额外自动恢复阅读进度和统计，并把本机游客阅读进度合并进账号后同步。笔记、收藏和设置仍仅保存在本机。手机端会安全保存登录状态；网页刷新后需重新登录。</Text></View> : <View><Text>当前账户：{session.username}</Text>{button('立即同步',sync)}{button('同步并退出',logout)}{status.includes('请重新登录') ? button('重新登录（保留待同步数据）',resetExpiredSession) : null}</View>}
+    {!session ? <View>{input(username,setUsername,'用户名（字母、数字、下划线）')}{input(password,setPassword,'密码（至少8位）',true)}{Platform.OS !== 'web' ? <View style={{flexDirection:'row',alignItems:'center'}}><Switch accessibilityLabel="记住密码" value={rememberPassword} onValueChange={async value => { if (!value) await clearRememberedLogin(); else setRememberPassword(true); }}/><Text>记住密码（保存在系统安全存储中）</Text></View> : null}{button('登录',()=>login(false))}{button('注册并登录',()=>login(true))}{button('立即同步原文和拼音',sync)}<Text>原文和拼音改正会自动同步到公共校正表，未登录也可上传和下载，后写覆盖先写。登录后额外自动恢复阅读进度和统计，并把本机游客阅读进度合并进账号后同步。笔记、收藏和设置仍仅保存在本机。手机端会保存登录状态；原生端使用系统安全存储，网页与 iPhone 主屏幕版保存在本机浏览器存储中，关掉后台或刷新后可自动恢复。</Text></View> : <View><Text>当前账户：{session.username}</Text>{button('立即同步',sync)}{button('同步并退出',logout)}{status.includes('请重新登录') ? button('重新登录（保留待同步数据）',resetExpiredSession) : null}</View>}
     {Platform.OS !== 'web' && rememberPassword ? button('清除保存的密码',clearRememberedLogin) : null}
     <ReadingStatistics snapshot={snapshot} session={session} client={client} books={books} bookByLesson={bookByLesson} />
     {session?.admin ? <View><Text style={{fontSize:20,marginTop:24}}>所有账户每日统计</Text>{input(filter,setFilter,'筛选账户')}{input(from,setFrom,'开始日期 YYYY-MM-DD')}{input(to,setTo,'结束日期 YYYY-MM-DD')}{button('查询统计',()=>loadAdmin())}{button('导出筛选结果 CSV',()=>loadAdmin(true))}{(adminRows || []).map(row=><Text key={row.username+row.date}>{row.username}　{row.date}　{row.count} 条</Text>)}</View> : null}

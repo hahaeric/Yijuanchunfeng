@@ -124,7 +124,10 @@ test("OTA bundles retain the public Supabase project without build-profile envir
   const panel = readFileSync(new URL("../mobile/src/AccountPanel.js", import.meta.url), "utf8");
   assert.ok(panel.includes("process.env.EXPO_PUBLIC_SUPABASE_URL || publicProject.url"));
   assert.ok(panel.includes("process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || publicProject.key"));
-  const restore = panel.slice(panel.indexOf("const raw = await SecureStore.getItemAsync"), panel.indexOf("function emptyAccount"));
+  assert.ok(panel.includes("createSessionStore"));
+  assert.ok(panel.includes("await sessionStore.load()"));
+  assert.ok(!panel.includes("if (Platform.OS === 'web') return;"), "web/iPhone must restore the persisted session instead of skipping");
+  const restore = panel.slice(panel.indexOf("const auth = await sessionStore.load()"), panel.indexOf("function emptyAccount"));
   assert.ok(!restore.includes("await client.getBackup()"), "restoring saved identity must work offline even without a progress cache");
   assert.ok(restore.includes("activate(auth, restored, base)"));
 });
