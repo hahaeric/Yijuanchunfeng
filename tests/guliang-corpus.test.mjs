@@ -57,11 +57,18 @@ test('传文按原页顺序跟随对应经文，同文短语不会把六月传�
   assert.match(example.text,/天子救日置五麾/);
 });
 
-test('修正重复年份、传文可搜索，礼记所有内容维持原样',()=>{
+test('修正重复年份、传文可搜索，礼记拆分后保留完整原文',()=>{
   for(const [duke,year]of [['文公','十三年'],['襄公','二十七年']])assert.ok(lessons.some(l=>l.chapter===duke&&l.section===year&&l.contentKind==='classic'));
   assert.ok(searchLessons('贵义而不贵惠').some(l=>l.lessonId==='chunqiu-guliang-yin-1-1'));
-  const byId=new Map(demoLessons.map(l=>[l.id,l]));
-  for(const old of corpus.lessons.filter(l=>l.bookId==='liji'))assert.deepEqual(byId.get(old.id),old);
+  const bySource = Map.groupBy(demoLessons, l => l.splitFrom);
+  for (const old of corpus.lessons.filter(l => l.bookId === 'liji')) {
+    const passages = bySource.get(old.id);
+    assert.equal(passages[0].id, old.id);
+    assert.equal(passages.map(l => l.text).join(''), old.text);
+    assert.equal(passages.map(l => l.traditionalText).join(''), old.traditionalText);
+    assert.deepEqual(passages.flatMap(l => l.pinyinUnits), old.pinyinUnits);
+    assert.ok(passages.every(l => [...l.text].length <= 65));
+  }
 });
 
 test('已核对的漏行和通假小字不改变正文，发布数据可重复生成',()=>{

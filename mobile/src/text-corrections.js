@@ -34,10 +34,54 @@ function applyTextCorrection(lesson, correction) {
   return { ...lesson, text, traditionalText: traditional(text), pinyinUnits: units,
     dialogueRanges: ranges.length > 1 ? ranges : undefined, publiclyCorrected: true };
 }
+function readingTextBounds(lesson, original, text) {
+  const mapping = characterIndexMap(original.text, text);
+  const originalLength = [...original.text].length;
+  const mapBoundary = boundary => {
+    if (boundary === 0) return 0;
+    for (let index = boundary; index < originalLength; index++) {
+      if (mapping.has(index)) return mapping.get(index);
+    }
+    return [...text].length;
+  };
+  return [mapBoundary(lesson.splitStart), mapBoundary(lesson.splitEnd)];
+}
+function applyReadingTextCorrection(lesson, corrections, legacyLessons) {
+  const correction = corrections[lesson.id];
+  if (!lesson.splitFrom || (lesson.id !== lesson.splitFrom && correction)) {
+    return applyTextCorrection(lesson, correction);
+  }
+  const inherited = corrections[lesson.splitFrom];
+  if (!inherited) return lesson;
+  const original = legacyLessons.find(item => item.id === lesson.splitFrom);
+  const [start, end] = readingTextBounds(lesson, original, inherited.text);
+  const text = [...inherited.text].slice(start, end).join('');
+  return /\p{Script=Han}/u.test(text) ? applyTextCorrection(lesson, { text }) : lesson;
+}
+function readingTextEdit(lesson, text, corrections, legacyLessons) {
+  if (lesson.splitFrom !== lesson.id) return text;
+  const original = legacyLessons.find(item => item.id === lesson.id);
+  const fullText = corrections[lesson.id]?.text || original.text;
+  const [, end] = readingTextBounds(lesson, original, fullText);
+  return text + [...fullText].slice(end).join('');
+}
 function alignedCorrections(lesson, corrections = {}) {
   const result = {}, maps = new Map();
   for (const correction of Object.values(corrections)) {
-    if (correction?.lessonId !== lesson.id) continue;
+    if (!correction) continue;
+    const inherited = correction.lessonId === lesson.splitFrom
+      && correction.sourceText === lesson.splitSourceText;
+    if (inherited) {
+      const index = correction.index - lesson.splitStart;
+      const originalPart = [...correction.sourceText].slice(lesson.splitStart, lesson.splitEnd).join('');
+      if (index >= 0 && [...originalPart][index] === correction.character) {
+        if (!maps.has(originalPart)) maps.set(originalPart, characterIndexMap(originalPart, lesson.text));
+        const aligned = maps.get(originalPart).get(index);
+        if (aligned !== undefined && !(aligned in result)) result[aligned] = correction;
+      }
+      continue;
+    }
+    if (correction.lessonId !== lesson.id) continue;
     const source = correction.sourceText || lesson.text;
     if ([...source][correction.index] !== correction.character) continue;
     if (!maps.has(source)) maps.set(source, characterIndexMap(source, lesson.text));
@@ -61,4 +105,4 @@ function mergeTextState(saved = {}, current = {}) {
 function pendingTextCorrections(local = {}, base = {}) {
   return Object.values(local).filter(item => item.pending === true && JSON.stringify(item) !== JSON.stringify(base[item.lessonId]));
 }
-module.exports = { validateText, normalizeTextCorrections, applyTextCorrection, alignedCorrections, rebasePinyinCorrections, mergeTextState, pendingTextCorrections };
+module.exports = { applyReadingTextCorrection, readingTextEdit, validateText, normalizeTextCorrections, applyTextCorrection, alignedCorrections, rebasePinyinCorrections, mergeTextState, pendingTextCorrections };

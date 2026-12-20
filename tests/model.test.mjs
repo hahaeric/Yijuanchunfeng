@@ -29,7 +29,7 @@ const expectedBooks = [
   ["mengzi", "孟子", 14, 690],
   ["shijing", "诗经", 311, 1325],
   ["shangshu", "尚书", 79, 439],
-  ["liji", "礼记", 49, 815],
+  ["liji", "礼记", 49, 5937],
   ["zhouyi", "周易", 69, 991],
   ["chunqiu", "春秋榖梁传", 12, 1264],
   ["laozi", "老子", 81, 260]
@@ -81,7 +81,7 @@ test("十部书按阅读路线收录完整篇章结构和全部导入章句", ()
     demoBooks.map((book) => [book.id, book.title, book.chapterCount, book.lessonCount]),
     expectedBooks
   );
-  assert.equal(demoLessons.length, 6445);
+  assert.equal(demoLessons.length, 11567);
   assert.equal(new Set(demoLessons.map((lesson) => lesson.id)).size, demoLessons.length);
 });
 

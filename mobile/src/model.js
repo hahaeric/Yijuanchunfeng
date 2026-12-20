@@ -198,7 +198,8 @@ if (appliedCorrectionKeys.size !== correctionKeys.size) {
   const missing = [...correctionKeys].filter((key) => !appliedCorrectionKeys.has(key));
   throw new Error(`拼音校正表引用了不存在的篇目或位置：${missing.join(", ")}`);
 }
-const demoLessons = [...applyGuliangEdition(applySuppliedEdition(applySuppliedEdition(correctedLessons, suppliedEdition, formatPinyin), fourBooks, formatPinyin), guliang, formatPinyin),
+const { splitLiji } = require("./liji-passages");
+const demoLessons = [...splitLiji(applyGuliangEdition(applySuppliedEdition(applySuppliedEdition(correctedLessons, suppliedEdition, formatPinyin), fourBooks, formatPinyin), guliang, formatPinyin), formatPinyin),
   ...laozi.lessons.map(lesson => ({ ...lesson, pinyin: formatPinyin(lesson.text, lesson.pinyinUnits) }))];
 const demoBooks = [...corpus.books, laozi.book].map((book) => {
   const bookLessons = demoLessons.filter((lesson) => lesson.bookId === book.id);
@@ -422,7 +423,7 @@ function searchLessons(query, lessons = demoLessons) {
 module.exports = {
   corpus,
   legacyLessons: correctedLessons,
-  contentRevision: `${suppliedEdition.contentRevision}:${fourBooks.contentRevision}:${guliang.contentRevision}:${laozi.contentRevision}`,
+  contentRevision: `${suppliedEdition.contentRevision}:${fourBooks.contentRevision}:${guliang.contentRevision}:${laozi.contentRevision}:liji-1`,
   demoBooks,
   demoLessons,
   projectPinyinCorrectionCount: correctionKeys.size,

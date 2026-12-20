@@ -1,4 +1,4 @@
-const { validateText, normalizeTextCorrections, applyTextCorrection, alignedCorrections, rebasePinyinCorrections } = require("./src/text-corrections");
+const { validateText, normalizeTextCorrections, applyReadingTextCorrection, readingTextEdit, alignedCorrections, rebasePinyinCorrections } = require("./src/text-corrections");
 import AccountPanel from "./src/AccountPanel";
 import HexagramIcon from "./src/HexagramIcon";
 const { dateKey: beijingDateKey, recordRead } = require("./src/account-model");
@@ -423,7 +423,7 @@ export default function App() {
   const todayKey = useRef(localDateKey());
   const checkingUpdatesRef = useRef(false);
   const startupUpdateCheckDone = useRef(false);
-  const currentLesson = useMemo(() => applyTextCorrection(demoLessons[currentIndex], textCorrections[demoLessons[currentIndex].id]), [currentIndex, textCorrections]);
+  const currentLesson = useMemo(() => applyReadingTextCorrection(demoLessons[currentIndex], textCorrections, legacyLessons), [currentIndex, textCorrections]);
   const transition = getTransition(currentIndex);
   const nextLesson = transition.nextLesson;
   const [roundPrompt, setRoundPrompt] = useState(false);
@@ -694,11 +694,12 @@ export default function App() {
   function saveTextEdit() {
     try {
       const text = validateText(textDraft);
-      const latestText = applyTextCorrection(demoLessons.find(l => l.id === textEditor.lessonId), textCorrections[textEditor.lessonId]).text;
+      const lesson = demoLessons.find(l => l.id === textEditor.lessonId);
+      const latestText = applyReadingTextCorrection(lesson, textCorrections, legacyLessons).text;
       if (latestText !== textEditor.before) throw new Error('这段原文刚收到公共更新，请关闭后重新编辑。');
       if (!textReview) { setTextDraft(text); setTextReview(true); return; }
       setTextCorrections(previous => ({ ...previous, [textEditor.lessonId]: {
-        lessonId: textEditor.lessonId, text, pending: true, updatedAt: new Date().toISOString()
+        lessonId: textEditor.lessonId, text: readingTextEdit(lesson, text, previous, legacyLessons), pending: true, updatedAt: new Date().toISOString()
       } }));
       setTextEditor(null); notify('原文已保存，将自动公共同步。');
     } catch (error) { setTextError(error.message); }
