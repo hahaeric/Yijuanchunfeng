@@ -34,6 +34,12 @@ function characterIndexMap(before, after) {
   return map;
 }
 
+const firstPassagePinyinSuffix = '-pinyin-first';
+function pinyinReadingId(id) {
+  return typeof id === 'string' && id.endsWith(firstPassagePinyinSuffix)
+    ? id.slice(0, -firstPassagePinyinSuffix.length) : id;
+}
+
 function migrateReaderSnapshot(saved, oldLessons, lessons, contentRevision) {
   const value = saved && typeof saved === 'object' ? saved : {};
   const byId = new Map(lessons.map((l,i) => [l.id, { l, i }]));
@@ -51,14 +57,17 @@ function migrateReaderSnapshot(saved, oldLessons, lessons, contentRevision) {
   const maps = new Map();
   for (const correction of Object.values(value.pinyinCorrections || {})) {
     if (!correction || !Number.isInteger(correction.index) || correction.index < 0) continue;
-    const baseLesson = byId.get(correction.lessonId)?.l;
-    if (baseLesson?.splitFrom === correction.lessonId) {
-      const originalText = baseLesson.splitSourceText;
-      const sourceText = correction.sourceText || originalText;
-      if (sourceText && sourceText === originalText && [...sourceText][correction.index] === correction.character) {
+    const baseLesson = byId.get(pinyinReadingId(correction.lessonId))?.l;
+    if (baseLesson?.splitFrom && baseLesson.splitFrom === correction.lessonId) {
+      const sourceText = correction.sourceText || value.textCorrections?.[correction.lessonId]?.text || baseLesson.splitSourceText;
+      if ([...sourceText][correction.index] === correction.character) {
         pinyinCorrections[correction.lessonId + ':' + correction.index] = { ...correction, sourceText };
         continue;
       }
+    }
+    if (baseLesson?.splitFrom && correction.lessonId !== baseLesson.id && pinyinReadingId(correction.lessonId) === baseLesson.id) {
+      pinyinCorrections[correction.lessonId + ':' + correction.index] = correction;
+      continue;
     }
     const edit = value.textCorrections?.[correction.lessonId];
     const lesson = baseLesson && edit ? { ...baseLesson, text: edit.text } : baseLesson;
@@ -77,4 +86,4 @@ function migrateReaderSnapshot(saved, oldLessons, lessons, contentRevision) {
   return { ...value, currentIndex, currentLessonId: lessons[currentIndex]?.id, contentRevision, pinyinCorrections, readLessonIds: [...readLessonIds], zhouyiOrderVersion: 1 };
 }
 
-module.exports = { getStoredValueWithMigration, migrateReaderSnapshot, characterIndexMap };
+module.exports = { getStoredValueWithMigration, migrateReaderSnapshot, characterIndexMap, pinyinReadingId, firstPassagePinyinSuffix };

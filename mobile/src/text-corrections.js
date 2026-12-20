@@ -1,4 +1,4 @@
-const { characterIndexMap } = require('./storage-migration');
+const { characterIndexMap, pinyinReadingId, firstPassagePinyinSuffix } = require('./storage-migration');
 const { pinyin } = require('pinyin-pro');
 const OpenCC = require('opencc-js');
 const traditional = OpenCC.Converter({ from: 'cn', to: 'tw' });
@@ -55,7 +55,9 @@ function applyReadingTextCorrection(lesson, corrections) {
   if (!inherited) return lesson;
   const [start, end] = readingTextBounds(lesson, lesson.splitSourceText, inherited.text);
   const text = [...inherited.text].slice(start, end).join('');
-  return /\p{Script=Han}/u.test(text) ? applyTextCorrection(lesson, { text }) : lesson;
+  return /\p{Script=Han}/u.test(text)
+    ? { ...applyTextCorrection(lesson, { text }), splitEditedSource: inherited.text, splitEditedStart: start }
+    : lesson;
 }
 function readingTextEdit(lesson, text, corrections) {
   if (lesson.splitFrom !== lesson.id) return text;
@@ -67,19 +69,30 @@ function alignedCorrections(lesson, corrections = {}) {
   const result = {}, maps = new Map();
   for (const correction of Object.values(corrections)) {
     if (!correction) continue;
-    const inherited = correction.lessonId === lesson.splitFrom
-      && correction.sourceText === lesson.splitSourceText;
-    if (inherited) {
-      const index = correction.index - lesson.splitStart;
-      const originalPart = [...correction.sourceText].slice(lesson.splitStart, lesson.splitEnd).join('');
-      if (index >= 0 && [...originalPart][index] === correction.character) {
-        if (!maps.has(originalPart)) maps.set(originalPart, characterIndexMap(originalPart, lesson.text));
-        const aligned = maps.get(originalPart).get(index);
-        if (aligned !== undefined && !(aligned in result)) result[aligned] = correction;
+    if (correction.lessonId === lesson.splitFrom) {
+      const original = lesson.splitSourceText;
+      const source = correction.sourceText || lesson.splitEditedSource || original;
+      if ([...source][correction.index] !== correction.character) continue;
+      if (source === lesson.splitEditedSource) {
+        const index = correction.index - lesson.splitEditedStart;
+        if (index >= 0 && [...lesson.text][index] === correction.character && !(index in result)) result[index] = correction;
+        continue;
       }
-      continue;
+      const firstPartText = [...original].slice(0, lesson.splitEnd).join('');
+      const legacyFirstPart = lesson.id === lesson.splitFrom && source !== original && source === firstPartText;
+      if (source !== original && !legacyFirstPart && !maps.has(source)) maps.set(source, characterIndexMap(source, original));
+      const offset = source === original || legacyFirstPart ? correction.index : maps.get(source).get(correction.index);
+      if (offset !== undefined && offset >= lesson.splitStart && offset < lesson.splitEnd) {
+        const originalPart = [...original].slice(lesson.splitStart, lesson.splitEnd).join('');
+        if (!maps.has(originalPart)) maps.set(originalPart, characterIndexMap(originalPart, lesson.text));
+        const index = maps.get(originalPart).get(offset - lesson.splitStart);
+        if (index !== undefined && !(index in result)) result[index] = correction;
+        continue;
+      }
+      // Older clients could save a first-passage edit using the original ID.
+      if (lesson.id !== lesson.splitFrom || source === original) continue;
     }
-    if (correction.lessonId !== lesson.id) continue;
+    if (pinyinReadingId(correction.lessonId) !== lesson.id) continue;
     const source = correction.sourceText || lesson.text;
     if ([...source][correction.index] !== correction.character) continue;
     if (!maps.has(source)) maps.set(source, characterIndexMap(source, lesson.text));
@@ -95,6 +108,28 @@ function rebasePinyinCorrections(lesson, corrections = {}) {
   }
   return result;
 }
+function updatePinyinCorrection(lesson, corrections, index, correction) {
+  if (!lesson.splitFrom) {
+    const result = rebasePinyinCorrections(lesson, corrections);
+    const key = lesson.id + ':' + index;
+    if (correction) result[key] = correction;
+    else delete result[key];
+    return result;
+  }
+  const result = { ...corrections };
+  for (const [key, item] of Object.entries(corrections)) {
+    if (alignedCorrections(lesson, { [key]: item })[index]) delete result[key];
+  }
+  if (!correction) return result;
+  const original = lesson.splitSourceText;
+  const originalPart = [...original].slice(lesson.splitStart, lesson.splitEnd).join('');
+  const offset = characterIndexMap(lesson.text, originalPart).get(index);
+  const updated = offset === undefined
+    ? { ...correction, index, lessonId: lesson.id === lesson.splitFrom ? lesson.id + firstPassagePinyinSuffix : lesson.id }
+    : { ...correction, lessonId: lesson.splitFrom, index: lesson.splitStart + offset, sourceText: original };
+  result[updated.lessonId + ':' + updated.index] = updated;
+  return result;
+}
 function mergeTextState(saved = {}, current = {}) {
   const result = { ...saved, ...current };
   for (const [id, item] of Object.entries(saved)) if (item.pending && !current[id]?.pending) result[id] = item;
@@ -103,4 +138,4 @@ function mergeTextState(saved = {}, current = {}) {
 function pendingTextCorrections(local = {}, base = {}) {
   return Object.values(local).filter(item => item.pending === true && JSON.stringify(item) !== JSON.stringify(base[item.lessonId]));
 }
-module.exports = { applyReadingTextCorrection, readingTextEdit, validateText, normalizeTextCorrections, applyTextCorrection, alignedCorrections, rebasePinyinCorrections, mergeTextState, pendingTextCorrections };
+module.exports = { updatePinyinCorrection, applyReadingTextCorrection, readingTextEdit, validateText, normalizeTextCorrections, applyTextCorrection, alignedCorrections, rebasePinyinCorrections, mergeTextState, pendingTextCorrections };

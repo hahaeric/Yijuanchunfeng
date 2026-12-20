@@ -36,7 +36,7 @@ test("《学而篇》以邓启铜注释本的十七则替换通行本首篇", ()
   ]);
   assert.deepEqual(xueEr.map((lesson) => lesson.unitLabel),
     Array.from({ length: 17 }, (_, index) => `第${index + 1}则`));
-  assert.equal(demoBooks.find((book) => book.id === "lunyu").lessonCount, 513);
+  assert.equal(demoBooks.find((book) => book.id === "lunyu").lessonCount, 560);
 });
 
 test("PDF 里的句读差异和第十五、十六则拆分被完整保留", () => {

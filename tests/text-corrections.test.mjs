@@ -77,3 +77,26 @@ test('真实Postgres：公共原文后写覆盖、恢复底稿、权限限制及
    await assert.rejects(()=>save([{lessonId:'test',text:123}]),/Invalid text/);
  } finally { await db.close(); }
 });
+
+test('拆分后旧校音按原字位显示，改动或恢复另一则的同字不会覆盖它', () => {
+ const { splitShortPassages } = require('../mobile/src/short-passages');
+ const { applyReadingTextCorrection, updatePinyinCorrection } = require('../mobile/src/text-corrections');
+ const text = '他说话。她说书。';
+ const source = { id:'liji-test', bookId:'liji', book:'礼记', chapter:'测试', text, traditionalText:text, pinyinUnits:Array.from(text, () => '') };
+ const [first, second] = splitShortPassages([source], () => '');
+ const old = { lessonId:source.id, index:5, character:'说', correctedPinyin:'shuì' };
+ const corrections = migrateReaderSnapshot({pinyinCorrections:{old}}, [source], [first,second], 'short').pinyinCorrections;
+ assert.equal(alignedCorrections(second, corrections)[1].correctedPinyin, 'shuì');
+ assert.deepEqual(alignedCorrections(first, corrections), {});
+ const edited = updatePinyinCorrection(first, corrections, 1, {...old, index:1, sourceText:first.text, correctedPinyin:'yuè'});
+ assert.equal(alignedCorrections(first, edited)[1].correctedPinyin, 'yuè');
+ assert.equal(alignedCorrections(second, edited)[1].correctedPinyin, 'shuì');
+ assert.deepEqual(updatePinyinCorrection(first, edited, 1, null), corrections);
+ const correctedFirst = applyReadingTextCorrection(first, {[source.id]: { text: '他曾说话。她说书。' }});
+ const inserted = updatePinyinCorrection(correctedFirst, corrections, 1, {
+   ...old, character:'曾', sourceText:correctedFirst.text, correctedPinyin:'céng'
+ });
+ const restarted = migrateReaderSnapshot({pinyinCorrections:inserted}, [source], [first,second], 'short').pinyinCorrections;
+ assert.equal(alignedCorrections(correctedFirst, restarted)[1].correctedPinyin, 'céng');
+ assert.equal(alignedCorrections(second, restarted)[1].correctedPinyin, 'shuì');
+});

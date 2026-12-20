@@ -1,4 +1,4 @@
-const { validateText, normalizeTextCorrections, applyReadingTextCorrection, readingTextEdit, alignedCorrections, rebasePinyinCorrections } = require("./src/text-corrections");
+const { validateText, normalizeTextCorrections, applyReadingTextCorrection, readingTextEdit, alignedCorrections, updatePinyinCorrection } = require("./src/text-corrections");
 import AccountPanel from "./src/AccountPanel";
 import HexagramIcon from "./src/HexagramIcon";
 const { dateKey: beijingDateKey, recordRead } = require("./src/account-model");
@@ -28,7 +28,7 @@ import * as Font from "expo-font";
 import * as IntentLauncher from "expo-intent-launcher";
 import * as Updates from "expo-updates";
 
-const { getStoredValueWithMigration, migrateReaderSnapshot } = require("./src/storage-migration");
+const { pinyinReadingId, getStoredValueWithMigration, migrateReaderSnapshot } = require("./src/storage-migration");
 const { ANDROID_UPDATE_MANIFEST_URL, fetchAndroidUpdateOffer } = require("./src/update-client");
 
 const {
@@ -183,9 +183,9 @@ function normalizeStoredPinyinCorrections(value, textEdits = {}) {
   const normalized = {};
   for (const correction of Object.values(value)) {
     if (!correction || typeof correction !== "object") continue;
-    const lesson = lessonsById.get(correction.lessonId);
+    const lesson = lessonsById.get(pinyinReadingId(correction.lessonId));
     const characterIndex = correction.index;
-    const character = [...(correction.sourceText || textEdits[correction.lessonId]?.text || lesson?.text || "")][characterIndex];
+    const character = [...(correction.sourceText || textEdits[correction.lessonId]?.text || (lesson?.splitFrom === correction.lessonId ? lesson?.splitSourceText : lesson?.text) || "")][characterIndex];
     const correctedPinyin = normalizePinyinSyllable(correction.correctedPinyin);
     if (!lesson || !Number.isInteger(characterIndex) || characterIndex < 0 || character !== correction.character || !isValidPinyinSyllable(correctedPinyin)) continue;
     normalized[pinyinCorrectionKey(correction.lessonId, characterIndex)] = {
@@ -745,26 +745,18 @@ export default function App() {
     }
 
     const { lessonId, characterIndex, character, originalPinyin } = pinyinEditorTarget;
-    const key = pinyinCorrectionKey(lessonId, characterIndex);
-    setPinyinCorrections((previous) => {
-      const next = rebasePinyinCorrections(currentLesson, previous);
-      if (correctedPinyin === originalPinyin) {
-        delete next[key];
-      } else {
-        next[key] = {
-          lessonId,
-          index: characterIndex,
-          character,
-          originalPinyin,
-          sourceText: currentLesson.text,
-          correctedPinyin,
-          citation: currentLesson.citation,
-          source: "manual-in-app",
-          updatedAt: new Date().toISOString()
-        };
-      }
-      return next;
-    });
+    const correction = correctedPinyin === originalPinyin ? null : {
+      lessonId,
+      index: characterIndex,
+      character,
+      originalPinyin,
+      sourceText: currentLesson.text,
+      correctedPinyin,
+      citation: currentLesson.citation,
+      source: "manual-in-app",
+      updatedAt: new Date().toISOString()
+    };
+    setPinyinCorrections(previous => updatePinyinCorrection(currentLesson, previous, characterIndex, correction));
     closePinyinEditor();
     notify(correctedPinyin === originalPinyin ? "已恢复默认拼音，将自动同步。" : "拼音已修改，将自动同步。");
   }
@@ -774,11 +766,7 @@ export default function App() {
     if (currentLesson.id !== pinyinEditorTarget.lessonId || currentLesson.text !== pinyinEditorTarget.sourceText) {
       setPinyinEditorError('原文已更新，请关闭后重新选择要修改的拼音。'); return;
     }
-    setPinyinCorrections((previous) => {
-      const next = rebasePinyinCorrections(currentLesson, previous);
-      delete next[pinyinCorrectionKey(pinyinEditorTarget.lessonId, pinyinEditorTarget.characterIndex)];
-      return next;
-    });
+    setPinyinCorrections(previous => updatePinyinCorrection(currentLesson, previous, pinyinEditorTarget.characterIndex, null));
     closePinyinEditor();
     notify("已恢复默认拼音，将自动同步。");
   }

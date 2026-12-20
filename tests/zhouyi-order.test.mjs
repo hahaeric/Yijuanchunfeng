@@ -1,3 +1,4 @@
+import { originalPassages } from './passage-fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,7 +8,7 @@ const {demoLessons,getChapterOutline,getPositionIndex,contentRevision}=require('
 const {migrateReaderSnapshot}=require('../mobile/src/storage-migration.js');
 const original=require('../mobile/src/data/classics.json').lessons.filter(l=>l.bookId==='zhouyi');
 const {arrangeZhouyi}=require('../mobile/scripts/zhouyi-order.cjs');
-const lessons=demoLessons.filter(l=>l.bookId==='zhouyi');
+const lessons=originalPassages(demoLessons).filter(l=>l.bookId==='zhouyi');
 const {applyReviewedChanges}=require('../mobile/scripts/reviewed-text.cjs');
 const OpenCC=require('../mobile/node_modules/opencc-js');
 const simplify=OpenCC.Converter({from:'tw',to:'cn'});
@@ -19,7 +20,7 @@ test('六十四卦经传归入同一目录，乾坤与其余卦分别按原书�
  const outline=getChapterOutline('zhouyi');
  assert.equal(outline.length,69);
  for(const chapter of outline.slice(0,64)){
-  const a=chapter.lessons;
+  const a=chapter.lessons.filter(lesson=>!/[-]part-\d+$/.test(lesson.id));
   assert.equal(a[0].section,'卦辞');
   if(['乾卦','坤卦'].includes(chapter.chapter)){
    assert.equal(a[8].section,'彖传');

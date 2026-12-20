@@ -1,12 +1,16 @@
 const shortPassageBooks = new Set(['liji', 'laozi', 'daxue', 'mengzi', 'shangshu', 'chunqiu']);
 
+const longPassageBooks = new Set(['zhouyi', 'lunyu', 'zhongyong']);
+
 function splitShortPassages(lessons, formatPinyin) {
   const counts = new Map();
   return lessons.flatMap(lesson => {
-    if (!shortPassageBooks.has(lesson.bookId)) return [lesson];
+    const splitWholeBook = shortPassageBooks.has(lesson.bookId);
+    if (!splitWholeBook && !longPassageBooks.has(lesson.bookId)) return [lesson];
     const text = [...lesson.text];
+    if (!splitWholeBook && text.length <= 100) return [lesson];
     const traditional = [...lesson.traditionalText];
-    const ends = [];
+    let ends = [];
     let start = 0;
     let secondary = 0;
     let quoteDepth = 0;
@@ -32,6 +36,20 @@ function splitShortPassages(lessons, formatPinyin) {
       secondary = 0;
     }
     if (start < text.length) ends.push(text.length);
+    if (!splitWholeBook) {
+      const grouped = [];
+      let groupStart = 0;
+      let previous = 0;
+      for (const end of ends) {
+        if (previous > groupStart && end - groupStart > 75) {
+          grouped.push(previous);
+          groupStart = previous;
+        }
+        previous = end;
+      }
+      grouped.push(text.length);
+      ends = grouped;
+    }
     // Keep the paragraph's stable ID on its first passage.
     start = 0;
     return ends.map((end, index) => {
@@ -50,6 +68,11 @@ function splitShortPassages(lessons, formatPinyin) {
         text: passage,
         traditionalText: traditional.slice(start, end).join(''),
         pinyinUnits,
+        ...(lesson.dialogueRanges ? {
+          dialogueRanges: lesson.dialogueRanges
+            .filter(range => range.end > start && range.start < end)
+            .map(range => ({ start: Math.max(range.start, start) - start, end: Math.min(range.end, end) - start }))
+        } : {}),
         ...(lesson.pinyinOrigins ? { pinyinOrigins: lesson.pinyinOrigins.slice(start, end) } : {}),
         pinyin: formatPinyin(passage, pinyinUnits),
         unitLabel: lesson.bookId === 'liji' || lesson.bookId === 'laozi'
