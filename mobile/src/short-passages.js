@@ -1,7 +1,7 @@
-function splitLiji(lessons, formatPinyin) {
+function splitShortPassages(lessons, formatPinyin) {
   const counts = new Map();
   return lessons.flatMap(lesson => {
-    if (lesson.bookId !== 'liji') return [lesson];
+    if (lesson.bookId !== 'liji' && lesson.bookId !== 'laozi') return [lesson];
     const text = [...lesson.text];
     const traditional = [...lesson.traditionalText];
     const ends = [];
@@ -33,8 +33,9 @@ function splitLiji(lessons, formatPinyin) {
     // Keep the paragraph's stable ID on its first passage.
     start = 0;
     return ends.map((end, index) => {
-      const number = (counts.get(lesson.chapter) || 0) + 1;
-      counts.set(lesson.chapter, number);
+      const chapterKey = lesson.bookId + ":" + lesson.chapter;
+      const number = (counts.get(chapterKey) || 0) + 1;
+      counts.set(chapterKey, number);
       const passage = text.slice(start, end).join('');
       const pinyinUnits = lesson.pinyinUnits.slice(start, end);
       const part = {
@@ -47,9 +48,10 @@ function splitLiji(lessons, formatPinyin) {
         text: passage,
         traditionalText: traditional.slice(start, end).join(''),
         pinyinUnits,
+        ...(lesson.pinyinOrigins ? { pinyinOrigins: lesson.pinyinOrigins.slice(start, end) } : {}),
         pinyin: formatPinyin(passage, pinyinUnits),
         unitLabel: '第' + number + '则',
-        citation: '《礼记·' + lesson.chapter + '·第' + number + '则》'
+        citation: '《' + lesson.book + '·' + lesson.chapter + '·第' + number + '则》'
       };
       start = end;
       return part;
@@ -57,4 +59,4 @@ function splitLiji(lessons, formatPinyin) {
   });
 }
 
-module.exports = { splitLiji };
+module.exports = { splitShortPassages };

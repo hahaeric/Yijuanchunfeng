@@ -24,7 +24,7 @@ export function prepareHtml(html, files = []) {
 export function compileModel(source, model) {
   // Keep exactly the existing runtime helpers; evaluate edition transforms only at build time.
   const helpers = source.slice(source.indexOf('const lessonsByBook ='))
-    .replace('legacyLessons: correctedLessons', 'legacyLessons')
+    .replace('legacyLessons: [...correctedLessons, ...laozi.lessons]', 'legacyLessons')
     .replace(/contentRevision: `[^`]+`/, 'contentRevision')
     .replace('projectPinyinCorrectionCount: correctionKeys.size', 'projectPinyinCorrectionCount');
   return `const { demoBooks, demoLessons, legacyLessons, contentRevision, projectPinyinCorrectionCount } = globalThis.__iphoneData;

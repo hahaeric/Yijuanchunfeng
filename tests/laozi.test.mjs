@@ -55,3 +55,26 @@ test('注音保留来源区分，缺失补注且发布数据可重复生成', ()
   ]);
   assert.equal(new Set(data.lessons.map(l => l.id)).size, data.lessons.length);
  });
+
+test('阅读页短则保留旧编号、正文、注音及 PDF 页码', () => {
+  const rows = model.demoLessons.filter(l => l.bookId === 'laozi');
+  const ids = require('../mobile/src/data/reading-ids.json');
+  const byOriginal = Map.groupBy(rows, row => row.splitFrom);
+  assert.equal(rows.length, 408);
+  assert.deepEqual(rows.slice(0, 3).map(row => row.text), [
+    '道可道，非常道。', '名可名，非常名。', '无名，天地之始；有名，万物之母。'
+  ]);
+  for (const original of data.lessons) {
+    const parts = byOriginal.get(original.id);
+    assert.equal(parts[0].id, original.id);
+    assert.equal(parts.map(row => row.text).join(''), original.text);
+    assert.equal(parts.map(row => row.traditionalText).join(''), original.traditionalText);
+    assert.deepEqual(parts.flatMap(row => row.pinyinUnits), original.pinyinUnits);
+    assert.deepEqual(parts.flatMap(row => row.pinyinOrigins), original.pinyinOrigins);
+    for (const row of parts) {
+      assert.deepEqual(row.sourcePdfPages, original.sourcePdfPages);
+      assert.ok(ids.includes(row.id));
+      assert.ok([...row.text].length <= 63);
+    }
+  }
+});
