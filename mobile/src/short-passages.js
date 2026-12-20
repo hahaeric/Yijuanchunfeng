@@ -1,7 +1,9 @@
+const shortPassageBooks = new Set(['liji', 'laozi', 'daxue', 'mengzi', 'shangshu', 'chunqiu']);
+
 function splitShortPassages(lessons, formatPinyin) {
   const counts = new Map();
   return lessons.flatMap(lesson => {
-    if (lesson.bookId !== 'liji' && lesson.bookId !== 'laozi') return [lesson];
+    if (!shortPassageBooks.has(lesson.bookId)) return [lesson];
     const text = [...lesson.text];
     const traditional = [...lesson.traditionalText];
     const ends = [];
@@ -50,8 +52,12 @@ function splitShortPassages(lessons, formatPinyin) {
         pinyinUnits,
         ...(lesson.pinyinOrigins ? { pinyinOrigins: lesson.pinyinOrigins.slice(start, end) } : {}),
         pinyin: formatPinyin(passage, pinyinUnits),
-        unitLabel: '第' + number + '则',
-        citation: '《' + lesson.book + '·' + lesson.chapter + '·第' + number + '则》'
+        unitLabel: lesson.bookId === 'liji' || lesson.bookId === 'laozi'
+          ? '第' + number + '则'
+          : ends.length > 1 ? lesson.unitLabel + '（' + (index + 1) + '）' : lesson.unitLabel,
+        citation: lesson.bookId === 'liji' || lesson.bookId === 'laozi'
+          ? '《' + lesson.book + '·' + lesson.chapter + '·第' + number + '则》'
+          : lesson.citation
       };
       start = end;
       return part;

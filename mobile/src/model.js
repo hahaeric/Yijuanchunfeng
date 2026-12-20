@@ -423,7 +423,7 @@ function searchLessons(query, lessons = demoLessons) {
 module.exports = {
   corpus,
   legacyLessons: [...correctedLessons, ...laozi.lessons],
-  contentRevision: `${suppliedEdition.contentRevision}:${fourBooks.contentRevision}:${guliang.contentRevision}:${laozi.contentRevision}:liji-1:laozi-short-1`,
+  contentRevision: `${suppliedEdition.contentRevision}:${fourBooks.contentRevision}:${guliang.contentRevision}:${laozi.contentRevision}:liji-1:laozi-short-1:four-short-1`,
   demoBooks,
   demoLessons,
   projectPinyinCorrectionCount: correctionKeys.size,

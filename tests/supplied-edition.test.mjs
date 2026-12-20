@@ -1,3 +1,4 @@
+import { originalPassages } from './passage-fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -8,11 +9,12 @@ const data = require('../mobile/src/data/supplied-edition.json');
 const text = require('../mobile/src/data/supplied-edition-text.json');
 const { applySuppliedEdition } = require('../mobile/src/supplied-edition.js');
 const { corpus, demoLessons, getChapterOutline, getPositionIndex, getLessonSourceNote, searchLessons } = require('../mobile/src/model.js');
-const byId = new Map(demoLessons.map(l => [l.id,l]));
+const originalLessons = originalPassages(demoLessons);
+const byId = new Map(originalLessons.map(l => [l.id,l]));
 
 test('三本书的所有旧 ID 都保留，版本覆盖全文且礼记来源不变', () => {
   for (const [id, expected] of [['lunyu',513],['daxue',17],['zhongyong',131]]) {
-    const items = demoLessons.filter(l => l.bookId === id);
+    const items = originalLessons.filter(l => l.bookId === id);
     assert.equal(items.length, expected);
     assert.ok(items.every(l => l.editionSource?.scope === 'book'));
     for (const old of corpus.lessons.filter(l => l.bookId === id)) {
@@ -25,13 +27,13 @@ test('三本书的所有旧 ID 都保留，版本覆盖全文且礼记来源不�
 
 test('大学按扫描本顺序重排，移入知本句并独立标明朱熹补文', () => {
   assert.deepEqual(getChapterOutline('daxue').map(c => c.chapter), ['明德章','康诰章','盘铭章','邦畿章','格物致知章','听讼章','诚意章','正心修身章','齐家章','治国章','絜矩章']);
-  const items = demoLessons.filter(l => l.bookId === 'daxue');
+  const items = originalLessons.filter(l => l.bookId === 'daxue');
   assert.deepEqual(items.map(l => l.id), ['daxue-1','daxue-2','daxue-5','daxue-6','daxue-7','daxue-4','daxue-gewu-supplement','daxue-8','daxue-3','daxue-9','daxue-10','daxue-11','daxue-12','daxue-13','daxue-14','daxue-15','daxue-16']);
   assert.ok(!byId.get('daxue-2').text.includes('此谓知本'));
   const supplement = byId.get('daxue-gewu-supplement');
   assert.ok(supplement.text.startsWith('此谓知本，此谓知之至也。所谓致知在格物者'));
   assert.match(getLessonSourceNote(supplement), /朱熹补文/);
-  assert.ok(searchLessons('一旦豁然贯通').some(l => l.lessonId === supplement.id));
+  assert.ok(searchLessons('一旦豁然贯通').some(l => demoLessons.find(row => row.id === l.lessonId)?.splitFrom === supplement.id));
   assert.deepEqual(byId.get('daxue-16').sourcePdfPages, [174,175]);
 });
 

@@ -23,15 +23,15 @@ const {
 } = require("../mobile/src/model.js");
 
 const expectedBooks = [
-  ["daxue", "大学", 11, 17],
+  ["daxue", "大学", 11, 103],
   ["zhongyong", "中庸", 33, 131],
   ["lunyu", "论语", 20, 513],
-  ["mengzi", "孟子", 14, 690],
+  ["mengzi", "孟子", 14, 1419],
   ["shijing", "诗经", 311, 1325],
-  ["shangshu", "尚书", 79, 439],
+  ["shangshu", "尚书", 79, 1321],
   ["liji", "礼记", 49, 5937],
   ["zhouyi", "周易", 69, 991],
-  ["chunqiu", "春秋榖梁传", 12, 1264],
+  ["chunqiu", "春秋榖梁传", 12, 4002],
   ["laozi", "老子", 81, 408]
 ];
 
@@ -81,7 +81,7 @@ test("十部书按阅读路线收录完整篇章结构和全部导入章句", ()
     demoBooks.map((book) => [book.id, book.title, book.chapterCount, book.lessonCount]),
     expectedBooks
   );
-  assert.equal(demoLessons.length, 11715);
+  assert.equal(demoLessons.length, 16150);
   assert.equal(new Set(demoLessons.map((lesson) => lesson.id)).size, demoLessons.length);
 });
 
@@ -321,8 +321,8 @@ test("各书阅读位置独立保存，繁简文本读取完整转换结果", ()
 test("阅读进度按各书真实章句总数计算，且位置卡可显示分子分母", () => {
   const first = demoLessons[getBookStartIndex("daxue")];
   assert.equal(getBookProgress([], "daxue"), 0);
-  assert.equal(getBookProgress([first.id], "daxue"), 6);
-  assert.deepEqual(getBookPosition(first.id), { position: 1, total: 17 });
+  assert.equal(getBookProgress([first.id], "daxue"), 1);
+  assert.deepEqual(getBookPosition(first.id), { position: 1, total: 103 });
   assert.equal(getProgress(0, 0), 0);
 });
 
@@ -346,8 +346,8 @@ test("《诗经》305篇均按诗章连续阅读，《春秋榖梁传》区分�
   assert.ok(shijing.some((lesson) => lesson.chapter.endsWith("关雎") && lesson.section === "第1章"));
   assert.equal(new Set(chunqiu.map((lesson) => lesson.chapter)).size, 12);
   assert.ok(new Set(chunqiu.map((lesson) => `${lesson.chapter}:${lesson.section}`)).size >= 240);
-  assert.equal(chunqiu.filter(l => l.contentKind === 'classic').length, 517);
-  assert.equal(chunqiu.filter(l => l.contentKind === 'commentary').length, 747);
+  assert.equal(chunqiu.filter(l => l.contentKind === 'classic' && l.id === l.splitFrom).length, 517);
+  assert.equal(chunqiu.filter(l => l.contentKind === 'commentary' && l.id === l.splitFrom).length, 747);
   assert.equal(new Set(chunqiu.map(l => `${l.chapter}:${l.section}`)).size, 242);
 });
 
@@ -359,4 +359,26 @@ test("收藏与笔记可添加、读取并移除", () => {
   const saved = updateNote({}, "lesson-1", "  这是一条笔记  ");
   assert.equal(saved["lesson-1"], "这是一条笔记");
   assert.deepEqual(updateNote(saved, "lesson-1", "  "), {});
+});
+
+test("四部经书的短则连续覆盖原文，旧编号与出处仍可定位", () => {
+  const ids = require("../mobile/src/data/reading-ids.json");
+  assert.ok(ids.length <= 16384, "云端每日阅读位图容量");
+  const indexed = new Set(ids);
+  const target = new Set(["daxue", "mengzi", "shangshu", "chunqiu"]);
+  const groups = Map.groupBy(demoLessons.filter(lesson => target.has(lesson.bookId)), lesson => lesson.splitFrom);
+  for (const [id, parts] of groups) {
+    const first = parts[0];
+    assert.equal(first.id, id);
+    assert.equal(parts.map(part => part.text).join(""), first.splitSourceText);
+    assert.equal(demoLessons[getPositionIndex(first.bookId, { [first.bookId]: id })].id, id);
+    for (const part of parts) {
+      assert.ok(indexed.has(part.id));
+      assert.ok([...part.text].length <= 63);
+      assert.equal(part.citation, first.citation);
+      assert.equal(part.section, first.section);
+      assert.equal(part.contentKind, first.contentKind);
+      assert.deepEqual(part.sourcePdfPages, first.sourcePdfPages);
+    }
+  }
 });

@@ -1,3 +1,4 @@
+import { originalPassages } from './passage-fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -9,7 +10,7 @@ const {corpus,demoLessons,demoBooks,contentRevision,getPositionIndex,getLessonSo
 
 test('四书正式正文和各自出版来源进入客户端，所有原阅读ID仍可定位',()=>{
   for(const [id,count,chapters,publisher] of [['mengzi',690,14,'东南大学出版社'],['shijing',1325,311,'南京大学出版社'],['shangshu',439,79,'东南大学出版社'],['zhouyi',991,69,'南京大学出版社']]){
-    const lessons=demoLessons.filter(l=>l.bookId===id);
+    const lessons=originalPassages(demoLessons).filter(l=>l.bookId===id);
     assert.equal(lessons.length,count);
     assert.equal(new Set(lessons.map(l=>l.chapter)).size,chapters);
     assert.match(demoBooks.find(b=>b.id===id).editionNote,/OCR/);
@@ -20,7 +21,7 @@ test('四书正式正文和各自出版来源进入客户端，所有原阅读ID
 });
 
 test('新增篇序可读、重复文段清除、实字修改和生僻字进入正式数据',()=>{
-  const byId=new Map(demoLessons.map(l=>[l.id,l]));
+  const byId=new Map(originalPassages(demoLessons).map(l=>[l.id,l]));
   assert.match(byId.get('mengzi-1065').text,/孔子不悦于鲁卫/);
   assert.match(byId.get('zhouyi-4233').text,/臲卼/);
   assert.doesNotMatch(byId.get('zhouyi-4233').text,/[<>]/);

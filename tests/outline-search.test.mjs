@@ -12,15 +12,15 @@ const {
 } = require("../mobile/src/model.js");
 
 const expectedBooks = [
-  ["daxue", "大学", 11, 17],
+  ["daxue", "大学", 11, 103],
   ["zhongyong", "中庸", 33, 131],
   ["lunyu", "论语", 20, 513],
-  ["mengzi", "孟子", 14, 690],
+  ["mengzi", "孟子", 14, 1419],
   ["shijing", "诗经", 311, 1325],
-  ["shangshu", "尚书", 79, 439],
+  ["shangshu", "尚书", 79, 1321],
   ["liji", "礼记", 49, 5937],
   ["zhouyi", "周易", 69, 991],
-  ["chunqiu", "春秋榖梁传", 12, 1264],
+  ["chunqiu", "春秋榖梁传", 12, 4002],
   ["laozi", "老子", 81, 408]
 ];
 

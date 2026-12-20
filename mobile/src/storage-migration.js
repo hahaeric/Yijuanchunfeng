@@ -53,7 +53,7 @@ function migrateReaderSnapshot(saved, oldLessons, lessons, contentRevision) {
     if (!correction || !Number.isInteger(correction.index) || correction.index < 0) continue;
     const baseLesson = byId.get(correction.lessonId)?.l;
     if (baseLesson?.splitFrom === correction.lessonId) {
-      const originalText = oldById.get(correction.lessonId)?.text;
+      const originalText = baseLesson.splitSourceText;
       const sourceText = correction.sourceText || originalText;
       if (sourceText && sourceText === originalText && [...sourceText][correction.index] === correction.character) {
         pinyinCorrections[correction.lessonId + ':' + correction.index] = { ...correction, sourceText };

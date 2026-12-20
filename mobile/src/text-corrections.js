@@ -34,9 +34,9 @@ function applyTextCorrection(lesson, correction) {
   return { ...lesson, text, traditionalText: traditional(text), pinyinUnits: units,
     dialogueRanges: ranges.length > 1 ? ranges : undefined, publiclyCorrected: true };
 }
-function readingTextBounds(lesson, original, text) {
-  const mapping = characterIndexMap(original.text, text);
-  const originalLength = [...original.text].length;
+function readingTextBounds(lesson, originalText, text) {
+  const mapping = characterIndexMap(originalText, text);
+  const originalLength = [...originalText].length;
   const mapBoundary = boundary => {
     if (boundary === 0) return 0;
     for (let index = boundary; index < originalLength; index++) {
@@ -46,23 +46,21 @@ function readingTextBounds(lesson, original, text) {
   };
   return [mapBoundary(lesson.splitStart), mapBoundary(lesson.splitEnd)];
 }
-function applyReadingTextCorrection(lesson, corrections, legacyLessons) {
+function applyReadingTextCorrection(lesson, corrections) {
   const correction = corrections[lesson.id];
   if (!lesson.splitFrom || (lesson.id !== lesson.splitFrom && correction)) {
     return applyTextCorrection(lesson, correction);
   }
   const inherited = corrections[lesson.splitFrom];
   if (!inherited) return lesson;
-  const original = legacyLessons.find(item => item.id === lesson.splitFrom);
-  const [start, end] = readingTextBounds(lesson, original, inherited.text);
+  const [start, end] = readingTextBounds(lesson, lesson.splitSourceText, inherited.text);
   const text = [...inherited.text].slice(start, end).join('');
   return /\p{Script=Han}/u.test(text) ? applyTextCorrection(lesson, { text }) : lesson;
 }
-function readingTextEdit(lesson, text, corrections, legacyLessons) {
+function readingTextEdit(lesson, text, corrections) {
   if (lesson.splitFrom !== lesson.id) return text;
-  const original = legacyLessons.find(item => item.id === lesson.id);
-  const fullText = corrections[lesson.id]?.text || original.text;
-  const [, end] = readingTextBounds(lesson, original, fullText);
+  const fullText = corrections[lesson.id]?.text || lesson.splitSourceText;
+  const [, end] = readingTextBounds(lesson, lesson.splitSourceText, fullText);
   return text + [...fullText].slice(end).join('');
 }
 function alignedCorrections(lesson, corrections = {}) {

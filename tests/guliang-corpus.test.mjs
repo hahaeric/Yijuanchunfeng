@@ -1,3 +1,4 @@
+import { originalPassages } from './passage-fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -8,7 +9,7 @@ const data=require('../mobile/src/data/guliang.json');
 const text=require('../mobile/src/data/guliang-text.json');
 const {corpus,demoBooks,demoLessons,contentRevision,getPositionIndex,getLessonSourceNote,searchLessons}=require('../mobile/src/model.js');
 const {migrateReaderSnapshot}=require('../mobile/src/storage-migration.js');
-const lessons=demoLessons.filter(l=>l.bookId==='chunqiu');
+const lessons=originalPassages(demoLessons).filter(l=>l.bookId==='chunqiu');
 
 test('十二公242年经传全部接入，来源、字音与目录可追溯',()=>{
   assert.equal(data.classicCount,517);
@@ -59,7 +60,7 @@ test('传文按原页顺序跟随对应经文，同文短语不会把六月传�
 
 test('修正重复年份、传文可搜索，礼记拆分后保留完整原文',()=>{
   for(const [duke,year]of [['文公','十三年'],['襄公','二十七年']])assert.ok(lessons.some(l=>l.chapter===duke&&l.section===year&&l.contentKind==='classic'));
-  assert.ok(searchLessons('贵义而不贵惠').some(l=>l.lessonId==='chunqiu-guliang-yin-1-1'));
+  assert.ok(searchLessons('贵义而不贵惠').some(l=>demoLessons.find(row=>row.id===l.lessonId)?.splitFrom==='chunqiu-guliang-yin-1-1'));
   const bySource = Map.groupBy(demoLessons, l => l.splitFrom);
   for (const old of corpus.lessons.filter(l => l.bookId === 'liji')) {
     const passages = bySource.get(old.id);
