@@ -68,7 +68,7 @@ function readingTextEdit(lesson, text, corrections) {
 function alignedCorrections(lesson, corrections = {}) {
   const result = {}, maps = new Map();
   for (const correction of Object.values(corrections)) {
-    if (!correction) continue;
+    if (!correction || correction.deleted) continue;
     if (correction.lessonId === lesson.splitFrom) {
       const original = lesson.splitSourceText;
       const source = correction.sourceText || lesson.splitEditedSource || original;
@@ -130,6 +130,20 @@ function updatePinyinCorrection(lesson, corrections, index, correction) {
   result[updated.lessonId + ':' + updated.index] = updated;
   return result;
 }
+function queuePinyinEdit(lesson, corrections, index, correction) {
+  const result = { ...corrections };
+  const timestamp = new Date().toISOString();
+  for (const [key, item] of Object.entries(corrections)) {
+    if (alignedCorrections(lesson, { [key]: item })[index]) {
+      result[key] = { ...item, pending: true, deleted: true, updatedAt: timestamp };
+    }
+  }
+  if (correction) {
+    const updates = updatePinyinCorrection(lesson, {}, index, { ...correction, pending: true });
+    Object.assign(result, updates);
+  }
+  return result;
+}
 function mergeTextState(saved = {}, current = {}) {
   const result = { ...saved, ...current };
   for (const [id, item] of Object.entries(saved)) if (item.pending && !current[id]?.pending) result[id] = item;
@@ -138,4 +152,4 @@ function mergeTextState(saved = {}, current = {}) {
 function pendingTextCorrections(local = {}, base = {}) {
   return Object.values(local).filter(item => item.pending === true && JSON.stringify(item) !== JSON.stringify(base[item.lessonId]));
 }
-module.exports = { updatePinyinCorrection, applyReadingTextCorrection, readingTextEdit, validateText, normalizeTextCorrections, applyTextCorrection, alignedCorrections, rebasePinyinCorrections, mergeTextState, pendingTextCorrections };
+module.exports = { queuePinyinEdit, updatePinyinCorrection, applyReadingTextCorrection, readingTextEdit, validateText, normalizeTextCorrections, applyTextCorrection, alignedCorrections, rebasePinyinCorrections, mergeTextState, pendingTextCorrections };

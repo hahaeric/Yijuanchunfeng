@@ -6,7 +6,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import ReadingStatistics from './ReadingStatistics';
 const {
   createSupabaseAccount, mergeReading, adoptGuestReading, acknowledge,
-  acknowledgePinyin, reconcilePinyinCorrections
+  createSyncQueue, acknowledgePinyin, reconcilePinyinCorrections
 } = require('./supabase-account');
 const { guestAfterLogout, createRememberedLogin, createSessionStore } = require('./account-lifecycle');
 const rememberedLogin = createRememberedLogin(SecureStore, Platform.OS !== 'web');
@@ -19,13 +19,14 @@ const publicProject = require('./supabase-public.json');
 async function saveSession(value) {
   await sessionStore.save(value);
 }
-export default function AccountPanel({ snapshot, applySnapshot, onActiveChange, visible, books, bookByLesson }) {
+export default function AccountPanel({ snapshot, applySnapshot, applyCorrections, onActiveChange, visible, books, bookByLesson }) {
   const [session, setSession] = useState(null), [username, setUsername] = useState(''), [password, setPassword] = useState('');
   const [rememberPassword, setRememberPassword] = useState(false), [initialized, setInitialized] = useState(false);
   const [status, setStatus] = useState('未登录'), [busy, setBusy] = useState(true);
   const [adminRows, setAdminRows] = useState(null), [filter, setFilter] = useState(''), [from, setFrom] = useState(''), [to, setTo] = useState('');
-  const latest = useRef(snapshot), baseline = useRef({}), pinyinBaseline = useRef({}), locked = useRef(false), pinyinLocked = useRef(false), active = useRef(null), guest = useRef(null), generation = useRef(0);
-  const textBaseline = useRef({}), textLocked = useRef(false);
+  const latest = useRef(snapshot), baseline = useRef({}), locked = useRef(false), active = useRef(null), guest = useRef(null), generation = useRef(0);
+  const [queuePinyin] = useState(createSyncQueue);
+  const [queueText] = useState(createSyncQueue);
   const cacheQueue = useRef(Promise.resolve()), clientRef = useRef(null);
   latest.current = snapshot;
   if (!clientRef.current) clientRef.current = createSupabaseAccount({
@@ -40,8 +41,15 @@ export default function AccountPanel({ snapshot, applySnapshot, onActiveChange, 
     cacheQueue.current = cacheQueue.current.catch(() => {}).then(() => AsyncStorage.setItem(client.cacheKey(auth), encoded));
     return cacheQueue.current;
   }
-  function activate(auth, restored, base) {
-    restored = { ...restored, textCorrections: mergeTextState(restored.textCorrections, latest.current.textCorrections) };
+  function activate(auth, restored, base, includeGuest = true) {
+    // A saved session already owns its pending edits. The guest cache may predate login.
+    if (includeGuest) {
+      restored = {
+        ...restored,
+        pinyinCorrections: mergeTextState(restored.pinyinCorrections, latest.current.pinyinCorrections),
+        textCorrections: mergeTextState(restored.textCorrections, latest.current.textCorrections)
+      };
+    }
     guest.current = latest.current; baseline.current = base; generation.current++;
     active.current = auth; latest.current = restored;
     onActiveChange(true); applySnapshot(restored); setSession(auth);
@@ -59,7 +67,7 @@ export default function AccountPanel({ snapshot, applySnapshot, onActiveChange, 
       if (cache) { restored = cache.snapshot; base = cache.base || {}; }
       else { restored = emptyAccount({}); base = {}; }
       if (!mounted) return;
-      activate(auth, restored, base); setStatus('正在恢复同步');
+      activate(auth, restored, base, !cache); setStatus('正在恢复同步');
     })().catch(error => { if (mounted) setStatus('请重新登录 · ' + error.message); })
       .finally(() => { if (mounted) { setBusy(false); setInitialized(true); } });
     return () => { mounted = false; };
@@ -68,48 +76,41 @@ export default function AccountPanel({ snapshot, applySnapshot, onActiveChange, 
     return { currentIndex:0, favorites:[], notes:{}, positions:{}, readLessonIds:[], pinyinCorrections:{}, settings:latest.current.settings, history:{}, dailyCounts:{}, ...cloud };
   }
   async function syncText() {
-    if (textLocked.current) return false;
-    textLocked.current = true;
     try {
       const sent = latest.current.textCorrections || {};
-      const changes = pendingTextCorrections(sent, textBaseline.current);
+      const changes = pendingTextCorrections(sent);
       let remote;
       if (!changes.length) remote = await client.getTextCorrections();
       else for (let i = 0; i < changes.length; i += 50) remote = await client.applyTextCorrections(changes.slice(i, i + 50));
       const nextMap = acknowledgePinyin(remote, latest.current.textCorrections || {}, sent);
-      textBaseline.current = remote;
+
       if (JSON.stringify(nextMap) !== JSON.stringify(latest.current.textCorrections || {})) {
         const next = { ...latest.current, textCorrections: nextMap };
-        latest.current = next; applySnapshot(next); await persistCache(next, baseline.current);
+        latest.current = next; applyCorrections("textCorrections", nextMap); await persistCache(next, baseline.current);
       }
       return true;
     } catch (error) { setStatus('原文待同步 · ' + error.message); return false; }
-    finally { textLocked.current = false; }
+
   }
   async function syncPinyin() {
-    if (pinyinLocked.current) return false;
-    pinyinLocked.current = true;
     try {
       const sent = latest.current.pinyinCorrections || {};
       const remote = await reconcilePinyinCorrections({
         local: sent,
-        baseline: pinyinBaseline.current,
         getCorrections: () => client.getPinyinCorrections(),
         applyCorrections: (upserts, deletes) => client.applyPinyinCorrections(upserts, deletes)
       });
       const nextMap = acknowledgePinyin(remote, latest.current.pinyinCorrections || {}, sent);
-      pinyinBaseline.current = remote;
+
       if (JSON.stringify(nextMap) === JSON.stringify(latest.current.pinyinCorrections || {})) return true;
       const next = { ...latest.current, pinyinCorrections: nextMap };
       latest.current = next;
-      applySnapshot(next);
+      applyCorrections("pinyinCorrections", nextMap);
       await persistCache(next, baseline.current);
       return true;
     } catch (error) {
       setStatus('拼音待同步 · ' + error.message);
       return false;
-    } finally {
-      pinyinLocked.current = false;
     }
   }
   async function syncReading() {
@@ -126,7 +127,7 @@ export default function AccountPanel({ snapshot, applySnapshot, onActiveChange, 
         if (epoch !== generation.current) return false;
         // Local-only fields and edits made while the request was in flight remain intact.
         const next = acknowledge(result.snapshot, latest.current, sent);
-        baseline.current = result.snapshot; latest.current = next; applySnapshot(next);
+        baseline.current = result.snapshot; latest.current = next; applySnapshot(next, true);
         await persistCache(next, result.snapshot);
         setStatus('已同步 · ' + new Date(result.updated).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai'}));
         return true;
@@ -136,9 +137,9 @@ export default function AccountPanel({ snapshot, applySnapshot, onActiveChange, 
     finally { locked.current = false; }
   }
   async function sync() {
-    const readingOk = active.current ? await syncReading() : true;
-    const pinyinOk = await syncPinyin();
-    const textOk = await syncText();
+    const [readingOk, pinyinOk, textOk] = await Promise.all([
+      active.current ? syncReading() : true, queuePinyin(syncPinyin), queueText(syncText)
+    ]);
     if (textOk && pinyinOk && (!active.current || readingOk)) {
       setStatus((active.current ? '已同步 · ' : '原文和拼音已同步 · ') + new Date().toLocaleString('zh-CN', {timeZone:'Asia/Shanghai'}));
     }
@@ -154,21 +155,28 @@ export default function AccountPanel({ snapshot, applySnapshot, onActiveChange, 
     zhouyiOrderVersion: snapshot.zhouyiOrderVersion,
     positions: snapshot.positions,
     readLessonIds: snapshot.readLessonIds,
-    history: snapshot.history,
-    textCorrections: snapshot.textCorrections,
-    pinyinCorrections: snapshot.pinyinCorrections
+    history: snapshot.history
   }), session]);
   useEffect(() => {
     if (!initialized) return;
-    const timer = setTimeout(() => sync(), 1000);
-    return () => clearTimeout(timer);
+    if (session) persistCache(snapshot, baseline.current).catch(error => setStatus(error.message));
+    if (Object.values(snapshot.pinyinCorrections).some(item => item.pending)) queuePinyin(syncPinyin);
+    if (pendingTextCorrections(snapshot.textCorrections).length) queueText(syncText);
   }, [JSON.stringify(snapshot.pinyinCorrections), JSON.stringify(snapshot.textCorrections), initialized]);
   useEffect(() => {
     if (!initialized) return;
-    const timer = setInterval(() => sync(), 5 * 60000);
+    function refreshCorrections() {
+      queuePinyin(syncPinyin);
+      queueText(syncText);
+    }
+    refreshCorrections();
+    const poll = setInterval(() => {
+      if (AppState.currentState === 'active') refreshCorrections();
+    }, 15000);
+    const timer = setInterval(() => syncReading(), 5 * 60000);
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') sync(); });
-    return () => { clearInterval(timer); subscription.remove(); };
-  }, [session, initialized]);
+    return () => { clearInterval(poll); clearInterval(timer); subscription.remove(); };
+  }, [initialized]);
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return undefined;
     const flush = () => {

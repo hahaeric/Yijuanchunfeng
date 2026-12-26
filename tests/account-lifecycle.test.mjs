@@ -85,7 +85,7 @@ test('session store persists on native SecureStore and web AsyncStorage, and cle
  assert.equal(createBrowserCookieJar(null).get('x'),null);
 });
 
-test('pinyin reconcile pulls remote first when baseline is empty and uploads in chunks under the 200 limit',async()=>{
+test('pinyin reconcile pulls remote for clean caches and uploads in chunks under the 200 limit',async()=>{
  assert.equal(PINYIN_APPLY_CHUNK,50);
  assert.ok(PINYIN_APPLY_CHUNK<=200);
  const remoteEntries=Array.from({length:218},(_,index)=>({
@@ -110,7 +110,7 @@ test('pinyin reconcile pulls remote first when baseline is empty and uploads in 
  assert.equal(Object.keys(remote).length,218);
 
  const edited={...local,'lesson:0':{...local['lesson:0'],correctedPinyin:'zí',updatedAt:'2026-01-02T00:00:00.000Z'}};
- for(let i=0;i<120;i++) edited[`lesson:${i}`]={...edited[`lesson:${i}`],correctedPinyin:`z${i}`,updatedAt:'2026-01-02T00:00:00.000Z'};
+ for(let i=0;i<120;i++) edited[`lesson:${i}`]={...edited[`lesson:${i}`],pending:true,correctedPinyin:`z${i}`,updatedAt:'2026-01-02T00:00:00.000Z'};
  calls.length=0;
  await reconcilePinyinCorrections({
   local:edited,
@@ -130,4 +130,41 @@ test('pinyin reconcile pulls remote first when baseline is empty and uploads in 
  assert.deepEqual(encodePinyinDeletes(edited,edited),[]);
  assert.equal(encodePinyinUpserts(edited,snapshot).length>=0,true);
  assert.equal(acknowledgePinyin(snapshot,edited,edited)['lesson:0'].correctedPinyin,edited['lesson:0'].correctedPinyin);
+});
+
+test('stale and empty caches only read, explicit resets survive offline restarts', async () => {
+  const { queuePinyinEdit, alignedCorrections } = require('../mobile/src/text-corrections');
+  const lesson = { id: 'a', text: 'A' };
+  const item = { lessonId: 'a', character: 'A', index: 0, correctedPinyin: 'xi' };
+  const remote = { 'a:0': item };
+  for (const local of [{}, { 'a:0': { ...item, correctedPinyin: 'zi' } }]) {
+    assert.deepEqual(await reconcilePinyinCorrections({
+      local, getCorrections: async () => remote, applyCorrections: assert.fail
+    }), remote);
+  }
+  const edit = queuePinyinEdit(lesson, {}, 0, item);
+  assert.equal(edit['a:0'].pending, true);
+  const reset = JSON.parse(JSON.stringify(queuePinyinEdit(lesson, edit, 0, null)));
+  assert.deepEqual(alignedCorrections(lesson, reset), {});
+  await assert.rejects(reconcilePinyinCorrections({
+    local: reset, applyCorrections: async () => { throw Error('offline'); }
+  }), /offline/);
+  await reconcilePinyinCorrections({
+    local: reset, applyCorrections: async (updates, deletes) => {
+      assert.deepEqual(updates, []);
+      assert.deepEqual(deletes, [{ lessonId: 'a', index: 0 }]);
+      return {};
+    }
+  });
+});
+
+test('in-flight sync drains the latest edit before reporting success', async () => {
+  const { createSyncQueue } = require('../mobile/src/supabase-account');
+  const queue = createSyncQueue();
+  const calls = [];
+  const first = queue(async () => { await Promise.resolve(); calls.push(1); return false; });
+  queue(async () => calls.push(2));
+  queue(async () => { calls.push(3); return true; });
+  assert.equal(await first, true);
+  assert.deepEqual(calls, [1, 3]);
 });

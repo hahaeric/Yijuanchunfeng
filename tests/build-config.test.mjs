@@ -129,5 +129,5 @@ test("OTA bundles retain the public Supabase project without build-profile envir
   assert.ok(!panel.includes("if (Platform.OS === 'web') return;"), "web/iPhone must restore the persisted session instead of skipping");
   const restore = panel.slice(panel.indexOf("const auth = await sessionStore.load()"), panel.indexOf("function emptyAccount"));
   assert.ok(!restore.includes("await client.getBackup()"), "restoring saved identity must work offline even without a progress cache");
-  assert.ok(restore.includes("activate(auth, restored, base)"));
+  assert.ok(restore.includes("activate(auth, restored, base, !cache)"));
 });

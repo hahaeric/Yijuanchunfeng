@@ -1,4 +1,4 @@
-const { validateText, normalizeTextCorrections, applyReadingTextCorrection, readingTextEdit, alignedCorrections, updatePinyinCorrection } = require("./src/text-corrections");
+const { validateText, normalizeTextCorrections, applyReadingTextCorrection, readingTextEdit, alignedCorrections, queuePinyinEdit } = require("./src/text-corrections");
 import AccountPanel from "./src/AccountPanel";
 import HexagramIcon from "./src/HexagramIcon";
 const { dateKey: beijingDateKey, recordRead } = require("./src/account-model");
@@ -756,7 +756,7 @@ export default function App() {
       source: "manual-in-app",
       updatedAt: new Date().toISOString()
     };
-    setPinyinCorrections(previous => updatePinyinCorrection(currentLesson, previous, characterIndex, correction));
+    setPinyinCorrections(previous => queuePinyinEdit(currentLesson, previous, characterIndex, correction));
     closePinyinEditor();
     notify(correctedPinyin === originalPinyin ? "已恢复默认拼音，将自动同步。" : "拼音已修改，将自动同步。");
   }
@@ -766,13 +766,13 @@ export default function App() {
     if (currentLesson.id !== pinyinEditorTarget.lessonId || currentLesson.text !== pinyinEditorTarget.sourceText) {
       setPinyinEditorError('原文已更新，请关闭后重新选择要修改的拼音。'); return;
     }
-    setPinyinCorrections(previous => updatePinyinCorrection(currentLesson, previous, pinyinEditorTarget.characterIndex, null));
+    setPinyinCorrections(previous => queuePinyinEdit(currentLesson, previous, pinyinEditorTarget.characterIndex, null));
     closePinyinEditor();
     notify("已恢复默认拼音，将自动同步。");
   }
 
   async function exportPinyinCorrections() {
-    const corrections = Object.values(pinyinCorrections)
+    const corrections = Object.values(pinyinCorrections).filter(item => !item.deleted)
       .sort((left, right) => left.lessonId.localeCompare(right.lessonId) || left.index - right.index);
     if (corrections.length === 0) {
       notify("还没有手动校正的拼音。");
@@ -1277,12 +1277,21 @@ export default function App() {
   }
 
   const accountSnapshot = useMemo(() => ({ currentIndex, currentLessonId: currentLesson.id, contentRevision, zhouyiOrderVersion: 1, favorites, notes, positions, readLessonIds, pinyinCorrections, textCorrections, settings, history, dailyCounts }), [currentIndex, favorites, notes, positions, readLessonIds, pinyinCorrections, textCorrections, settings, history, dailyCounts]);
-  function applyAccountSnapshot(value) {
+  function applyCorrections(field, values) {
+    if (field === 'pinyinCorrections') {
+      setPinyinCorrections(normalizeStoredPinyinCorrections(values, textCorrections));
+    } else {
+      setTextCorrections(normalizeTextCorrections(values));
+    }
+  }
+  function applyAccountSnapshot(value, readingOnly = false) {
     const saved = migrateReaderSnapshot(value, legacyLessons, demoLessons, contentRevision);
     setCurrentIndex(saved.currentIndex); setFavorites(saved.favorites || []); setNotes(saved.notes || {});
     setPositions(saved.positions || {}); setReadLessonIds(saved.readLessonIds || []);
-    setTextCorrections(normalizeTextCorrections(saved.textCorrections));
-    setPinyinCorrections(normalizeStoredPinyinCorrections(saved.pinyinCorrections, saved.textCorrections));
+    if (!readingOnly) {
+      setTextCorrections(normalizeTextCorrections(saved.textCorrections));
+      setPinyinCorrections(normalizeStoredPinyinCorrections(saved.pinyinCorrections, saved.textCorrections));
+    }
     setSettings({ ...defaultSettings, ...saved.settings }); setHistory(saved.history || {}); setDailyCounts(saved.dailyCounts || {});
     todayKey.current = localDateKey(); setTodayReadIds(saved.history?.[todayKey.current] || []);
     setNoteOpen(false); setNoteDraft("");
@@ -1327,7 +1336,7 @@ export default function App() {
 
         <View style={styles.body}>
           {screen !== "account" ? screenContent : null}
-          {storageReady ? <AccountPanel visible={screen === "account"} snapshot={accountSnapshot} applySnapshot={applyAccountSnapshot} onActiveChange={setAccountActive} books={demoBooks} bookByLesson={bookByLesson} /> : null}
+          {storageReady ? <AccountPanel visible={screen === "account"} snapshot={accountSnapshot} applyCorrections={applyCorrections} applySnapshot={applyAccountSnapshot} onActiveChange={setAccountActive} books={demoBooks} bookByLesson={bookByLesson} /> : null}
         </View>
 
         <View style={styles.tabBar}>
@@ -1417,7 +1426,7 @@ export default function App() {
                 </View>
               </View>
               <View style={styles.settingRow}>
-                <View><Text style={styles.settingTitle}>拼音校正表</Text><Text style={styles.settingHint}>项目已校正 {projectPinyinCorrectionCount} 处；当前同步 {Object.keys(pinyinCorrections).length} 处（公共直接覆盖，自动同步）</Text></View>
+                <View><Text style={styles.settingTitle}>拼音校正表</Text><Text style={styles.settingHint}>项目已校正 {projectPinyinCorrectionCount} 处；当前同步 {Object.values(pinyinCorrections).filter(item => !item.deleted).length} 处（公共直接覆盖，自动同步）</Text></View>
                 <Pressable onPress={exportPinyinCorrections} style={({ pressed }) => [styles.correctionExportButton, pressed && styles.pressed]}>
                   <Text style={styles.correctionExportText}>导出</Text>
                 </Pressable>

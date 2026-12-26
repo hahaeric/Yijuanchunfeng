@@ -108,16 +108,15 @@ const PINYIN_APPLY_CHUNK = 50;
 
 async function reconcilePinyinCorrections({
   local = {},
-  baseline = {},
   getCorrections,
   applyCorrections,
   chunkSize = PINYIN_APPLY_CHUNK
 }) {
-  const hadBaseline = baseline && Object.keys(baseline).length > 0;
-  let base = hadBaseline ? baseline : await getCorrections();
-  const upserts = encodePinyinUpserts(local, base);
-  const deletes = encodePinyinDeletes(local, base);
-  let remote = base;
+  const pending = Object.values(local).filter(item => item.pending === true);
+  const updates = pending.filter(item => !item.deleted);
+  const upserts = encodePinyinUpserts(updates, {});
+  const deletes = pending.filter(item => item.deleted).map(({ lessonId, index }) => ({ lessonId, index }));
+  let remote;
   if (upserts.length || deletes.length) {
     for (let i = 0; i < deletes.length; i += chunkSize) {
       remote = await applyCorrections([], deletes.slice(i, i + chunkSize));
@@ -125,7 +124,7 @@ async function reconcilePinyinCorrections({
     for (let i = 0; i < upserts.length; i += chunkSize) {
       remote = await applyCorrections(upserts.slice(i, i + chunkSize), []);
     }
-  } else if (hadBaseline) {
+  } else {
     remote = await getCorrections();
   }
   return remote;
@@ -256,7 +255,31 @@ function createSupabaseAccount({ url, key, fetchImpl = fetch, onSession = async 
     clear() { session=null; }
   };
 }
+function createSyncQueue() {
+  let running;
+  let next;
+  return function enqueue(task) {
+    next = task;
+    if (!running) {
+      running = (async () => {
+        try {
+          let result;
+          while (next) {
+            const run = next;
+            next = null;
+            result = await run();
+          }
+          return result;
+        } finally {
+          running = null;
+        }
+      })();
+    }
+    return running;
+  };
+}
 module.exports = {
+  createSyncQueue,
   createSupabaseAccount, encodeProgress, encodeDays, decodeBackup, mergeReading, adoptGuestReading, acknowledge,
   pinyinCorrectionKey, decodePinyinList, encodePinyinUpserts, encodePinyinDeletes, mergePinyinMaps, acknowledgePinyin,
   PINYIN_APPLY_CHUNK, reconcilePinyinCorrections
