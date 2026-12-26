@@ -96,12 +96,48 @@ function mergePinyinMaps(...maps) {
 function acknowledgePinyin(remote = {}, latest = {}, sent = {}) {
   const next = { ...remote };
   for (const [key, value] of Object.entries(latest)) {
-    if (JSON.stringify(sent[key]) !== JSON.stringify(value)) next[key] = value;
+    if (JSON.stringify(sent[key]) === JSON.stringify(value)) continue;
+    const prior = sent[key];
+    const saved = remote[key];
+    // A second edit made during upload builds on our own acknowledged write.
+    const acknowledged = prior?.pending && (prior.deleted ? !saved : saved && (
+      prior.text !== undefined ? prior.text === saved.text :
+        prior.character === saved.character && prior.correctedPinyin === saved.correctedPinyin
+    ));
+    next[key] = acknowledged && value.pending
+      ? { ...value, baseVersion: saved?.updatedAt ?? null }
+      : value;
   }
   for (const key of Object.keys(sent)) {
     if (!(key in latest)) delete next[key];
   }
   return next;
+}
+
+function eligibleEdits(local, remote, onConflict) {
+  const edits = [];
+  for (const [key, item] of Object.entries(local)) {
+    if (!item.pending) continue;
+    const current = remote[key];
+    const matches = item.deleted ? !current : current && (
+      item.text !== undefined ? item.text === current.text :
+        item.character === current.character && item.correctedPinyin === current.correctedPinyin
+    );
+    if (matches) continue;
+    // Older pending edits have no base. Only insert them into vacant slots.
+    if ((item.baseVersion ?? null) === (current?.updatedAt ?? null)) edits.push(item);
+    else onConflict(item);
+  }
+  return edits;
+}
+
+async function reconcileTextCorrections(local, client, onConflict) {
+  let remote = await client.getTextCorrections();
+  const changes = eligibleEdits(local, remote, onConflict);
+  for (let i = 0; i < changes.length; i += 50) {
+    remote = await client.applyTextCorrections(changes.slice(i, i + 50));
+  }
+  return remote;
 }
 
 const PINYIN_APPLY_CHUNK = 50;
@@ -110,13 +146,14 @@ async function reconcilePinyinCorrections({
   local = {},
   getCorrections,
   applyCorrections,
+  onConflict = () => {},
   chunkSize = PINYIN_APPLY_CHUNK
 }) {
-  const pending = Object.values(local).filter(item => item.pending === true);
+  let remote = await getCorrections();
+  const pending = eligibleEdits(local, remote, onConflict);
   const updates = pending.filter(item => !item.deleted);
   const upserts = encodePinyinUpserts(updates, {});
   const deletes = pending.filter(item => item.deleted).map(({ lessonId, index }) => ({ lessonId, index }));
-  let remote;
   if (upserts.length || deletes.length) {
     for (let i = 0; i < deletes.length; i += chunkSize) {
       remote = await applyCorrections([], deletes.slice(i, i + chunkSize));
@@ -124,8 +161,6 @@ async function reconcilePinyinCorrections({
     for (let i = 0; i < upserts.length; i += chunkSize) {
       remote = await applyCorrections(upserts.slice(i, i + chunkSize), []);
     }
-  } else {
-    remote = await getCorrections();
   }
   return remote;
 }
@@ -279,7 +314,7 @@ function createSyncQueue() {
   };
 }
 module.exports = {
-  createSyncQueue,
+  reconcileTextCorrections, createSyncQueue,
   createSupabaseAccount, encodeProgress, encodeDays, decodeBackup, mergeReading, adoptGuestReading, acknowledge,
   pinyinCorrectionKey, decodePinyinList, encodePinyinUpserts, encodePinyinDeletes, mergePinyinMaps, acknowledgePinyin,
   PINYIN_APPLY_CHUNK, reconcilePinyinCorrections

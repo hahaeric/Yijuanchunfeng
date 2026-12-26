@@ -46,7 +46,7 @@ test('离线重启只上传待同步原文，确认期间的新修改保留，�
  const remote={test:{lessonId:'test',text:'新文',updatedAt:'server'}};
  assert.deepEqual(pendingTextCorrections(acknowledgePinyin(remote,sent,sent)),[]);
  const latest={test:{lessonId:'test',text:'又改了',pending:true}};
- assert.deepEqual(acknowledgePinyin(remote,latest,sent),latest);
+ assert.deepEqual(acknowledgePinyin(remote,latest,sent),{test:{...latest.test,baseVersion:"server"}});
  assert.deepEqual(guestAfterLogout({}, {textCorrections:latest}).textCorrections,latest);
 });
 test('游客可读写公共原文RPC，网络错误交给调用端保留待同步记录',async()=>{

@@ -1,4 +1,4 @@
-const { validateText, normalizeTextCorrections, applyReadingTextCorrection, readingTextEdit, alignedCorrections, queuePinyinEdit } = require("./src/text-corrections");
+const { validateText, normalizeTextCorrections, applyReadingTextCorrection, readingTextEdit, alignedCorrections, correctionBase, queuePinyinEdit } = require("./src/text-corrections");
 import AccountPanel from "./src/AccountPanel";
 import HexagramIcon from "./src/HexagramIcon";
 const { dateKey: beijingDateKey, recordRead } = require("./src/account-model");
@@ -699,7 +699,7 @@ export default function App() {
       if (latestText !== textEditor.before) throw new Error('这段原文刚收到公共更新，请关闭后重新编辑。');
       if (!textReview) { setTextDraft(text); setTextReview(true); return; }
       setTextCorrections(previous => ({ ...previous, [textEditor.lessonId]: {
-        lessonId: textEditor.lessonId, text: readingTextEdit(lesson, text, previous), pending: true, updatedAt: new Date().toISOString()
+        lessonId: textEditor.lessonId, text: readingTextEdit(lesson, text, previous), baseVersion: correctionBase(previous[textEditor.lessonId]), pending: true, updatedAt: new Date().toISOString()
       } }));
       setTextEditor(null); notify('原文已保存，将自动公共同步。');
     } catch (error) { setTextError(error.message); }
@@ -733,10 +733,16 @@ export default function App() {
     setPinyinEditorError("");
   }
 
+  function pinyinTargetChanged() {
+    if (currentLesson.id !== pinyinEditorTarget.lessonId || currentLesson.text !== pinyinEditorTarget.sourceText) return true;
+    const current = alignedCorrections(currentLesson, pinyinCorrections)[pinyinEditorTarget.characterIndex];
+    return Boolean(current) !== pinyinEditorTarget.hasOverride ||
+      (current && current.correctedPinyin !== pinyinEditorTarget.currentPinyin);
+  }
   function savePinyinCorrection() {
     if (!pinyinEditorTarget) return;
-    if (currentLesson.id !== pinyinEditorTarget.lessonId || currentLesson.text !== pinyinEditorTarget.sourceText) {
-      setPinyinEditorError('原文已更新，请关闭后重新选择要修改的拼音。'); return;
+    if (pinyinTargetChanged()) {
+      setPinyinEditorError('原文或拼音已更新，请关闭后重新选择要修改的拼音。'); return;
     }
     const correctedPinyin = applyPinyinTone(pinyinEditorDraft, pinyinEditorTone);
     if (!isValidPinyinSyllable(correctedPinyin)) {
@@ -763,8 +769,8 @@ export default function App() {
 
   function resetPinyinCorrection() {
     if (!pinyinEditorTarget?.hasOverride) return;
-    if (currentLesson.id !== pinyinEditorTarget.lessonId || currentLesson.text !== pinyinEditorTarget.sourceText) {
-      setPinyinEditorError('原文已更新，请关闭后重新选择要修改的拼音。'); return;
+    if (pinyinTargetChanged()) {
+      setPinyinEditorError('原文或拼音已更新，请关闭后重新选择要修改的拼音。'); return;
     }
     setPinyinCorrections(previous => queuePinyinEdit(currentLesson, previous, pinyinEditorTarget.characterIndex, null));
     closePinyinEditor();
@@ -1286,7 +1292,8 @@ export default function App() {
   }
   function applyAccountSnapshot(value, readingOnly = false) {
     const saved = migrateReaderSnapshot(value, legacyLessons, demoLessons, contentRevision);
-    setCurrentIndex(saved.currentIndex); setFavorites(saved.favorites || []); setNotes(saved.notes || {});
+    if (!readingOnly || !noteOpen) setCurrentIndex(saved.currentIndex);
+    setFavorites(saved.favorites || []); setNotes(saved.notes || {});
     setPositions(saved.positions || {}); setReadLessonIds(saved.readLessonIds || []);
     if (!readingOnly) {
       setTextCorrections(normalizeTextCorrections(saved.textCorrections));
@@ -1294,7 +1301,10 @@ export default function App() {
     }
     setSettings({ ...defaultSettings, ...saved.settings }); setHistory(saved.history || {}); setDailyCounts(saved.dailyCounts || {});
     todayKey.current = localDateKey(); setTodayReadIds(saved.history?.[todayKey.current] || []);
-    setNoteOpen(false); setNoteDraft("");
+    if (!readingOnly) {
+      setNoteOpen(false);
+      setNoteDraft("");
+    }
   }
 
   let screenContent;

@@ -130,17 +130,22 @@ function updatePinyinCorrection(lesson, corrections, index, correction) {
   result[updated.lessonId + ':' + updated.index] = updated;
   return result;
 }
+function correctionBase(item) {
+  return item?.pending ? item.baseVersion : item?.updatedAt ?? null;
+}
 function queuePinyinEdit(lesson, corrections, index, correction) {
   const result = { ...corrections };
   const timestamp = new Date().toISOString();
   for (const [key, item] of Object.entries(corrections)) {
     if (alignedCorrections(lesson, { [key]: item })[index]) {
-      result[key] = { ...item, pending: true, deleted: true, updatedAt: timestamp };
+      result[key] = { ...item, baseVersion: correctionBase(item), pending: true, deleted: true, updatedAt: timestamp };
     }
   }
   if (correction) {
     const updates = updatePinyinCorrection(lesson, {}, index, { ...correction, pending: true });
-    Object.assign(result, updates);
+    for (const [key, update] of Object.entries(updates)) {
+      result[key] = { ...update, baseVersion: correctionBase(corrections[key]) };
+    }
   }
   return result;
 }
@@ -152,4 +157,4 @@ function mergeTextState(saved = {}, current = {}) {
 function pendingTextCorrections(local = {}, base = {}) {
   return Object.values(local).filter(item => item.pending === true && JSON.stringify(item) !== JSON.stringify(base[item.lessonId]));
 }
-module.exports = { queuePinyinEdit, updatePinyinCorrection, applyReadingTextCorrection, readingTextEdit, validateText, normalizeTextCorrections, applyTextCorrection, alignedCorrections, rebasePinyinCorrections, mergeTextState, pendingTextCorrections };
+module.exports = { correctionBase, queuePinyinEdit, updatePinyinCorrection, applyReadingTextCorrection, readingTextEdit, validateText, normalizeTextCorrections, applyTextCorrection, alignedCorrections, rebasePinyinCorrections, mergeTextState, pendingTextCorrections };
